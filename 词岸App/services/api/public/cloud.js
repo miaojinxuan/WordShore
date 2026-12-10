@@ -16,11 +16,17 @@
   }
 
   var bridge = {
-    available: detectBridge(),
+    available: false,
     nativeReady: false,
 
+    isAvailable: function () {
+      // uni.webview 可能后于本脚本注入，因此每次调用都重新检测
+      this.available = !!detectBridge();
+      return this.available;
+    },
+
     send: function (type, payload) {
-      if (!this.available) return false;
+      if (!this.isAvailable()) return false;
       try {
         window.uni.webView.postMessage(JSON.stringify({ type: type, payload: payload }));
         return true;
@@ -29,25 +35,24 @@
 
     _handlers: {},
     on: function (type, fn) { (this._handlers[type] = this._handlers[type] || []).push(fn); },
+    off: function (type, fn) {
+      var hs = this._handlers[type] || [];
+      for (var i = hs.length - 1; i >= 0; i--) if (hs[i] === fn) hs.splice(i, 1);
+    },
     dispatch: function (msg) {
       var hs = this._handlers[msg.type] || [];
       for (var i = 0; i < hs.length; i++) { try { hs[i](msg.payload); } catch (e) { } }
     },
 
     once: function (type, fn) {
-      (this._handlers[type] = this._handlers[type] || []).push(function (p) {
-        var hs = bridge._handlers[type];
-        // 触发后自移除（简易 once）
-        for (var j = hs.length - 1; j >= 0; j--) {
-          if (hs[j] === this) { hs.splice(j, 1); break; }
-        }
-        fn(p);
-      });
+      var self = this;
+      function wrapper(p) { self.off(type, wrapper); fn(p); }
+      this.on(type, wrapper);
     },
 
     /** 上传备份：读取 localStorage 全量状态经桥上传 */
     uploadBackup: function (cb) {
-      if (!this.available) { cb(false, '当前环境为纯浏览器，请使用数据管理页的 JSON 导出'); return; }
+      if (!this.isAvailable()) { cb(false, '当前环境为纯浏览器，请使用数据管理页的 JSON 导出'); return; }
       var raw = null;
       try { raw = localStorage.getItem('wordshore.cet4.v1'); } catch (e) { }
       if (!raw) { cb(false, '本地无学习数据'); return; }
@@ -55,43 +60,62 @@
       var timer = setTimeout(function () { if (!done) { done = true; cb(false, '上传超时，已保留本地数据'); } }, TIMEOUT);
       this.once('backup.ok', function (p) { if (done) return; done = true; clearTimeout(timer); cb(true, p); });
       this.once('backup.fail', function (p) { if (done) return; done = true; clearTimeout(timer); cb(false, p || '云端上传失败'); });
-      this.send('backup.upload', raw);
+      if (!this.send('backup.upload', raw)) {
+        done = true; clearTimeout(timer); cb(false, '原生云桥不可用，请使用 JSON 导出');
+      }
     },
 
     /** 云端恢复：请求拉取并回写 */
     downloadBackup: function (cb) {
-      if (!this.available) { cb(false, '当前环境为纯浏览器，请用 JSON 导入恢复'); return; }
+      if (!this.isAvailable()) { cb(false, '当前环境为纯浏览器，请用 JSON 导入恢复'); return; }
       var done = false;
       var timer = setTimeout(function () { if (!done) { done = true; cb(false, '恢复超时'); } }, TIMEOUT);
       this.once('backup.data', function (p) {
         if (done) return; done = true; clearTimeout(timer);
         try {
           var o = JSON.parse(p);
-          if (!o || typeof o.words !== 'object') throw 'bad';
+          if (!o || typeof o !== 'object' || Array.isArray(o) || !o.words || typeof o.words !== 'object' || Array.isArray(o.words) || !Array.isArray(o.log)) throw 'bad';
+          var local = null;
+          try { local = JSON.parse(localStorage.getItem('wordshore.cet4.v1') || 'null'); } catch (ignore) { }
+          if (local && Array.isArray(local.log)) {
+            var remoteSaved = Number(o.savedAt) || 0, localSaved = Number(local.savedAt) || 0;
+            var older = remoteSaved > 0 && localSaved > 0 && remoteSaved < localSaved;
+            var fewer = o.log.length < local.log.length;
+            if ((older || fewer) && !window.confirm('检测到云端备份可能比本机旧（云端 ' + o.log.length + ' 条日志，本机 ' + local.log.length + ' 条）。仍要覆盖本机数据吗？')) {
+              cb(false, '已取消旧备份覆盖，本机数据未改动'); return;
+            }
+          }
           localStorage.setItem('wordshore.cet4.v1', p);
           cb(true, '已恢复，即将刷新');
           setTimeout(function () { location.reload(); }, 600);
         } catch (e) { cb(false, '云端备份校验未通过，本地数据未动'); }
       });
       this.once('backup.fail', function (p) { if (done) return; done = true; clearTimeout(timer); cb(false, p || '云端拉取失败'); });
-      this.send('backup.download', '');
+      if (!this.send('backup.download', '')) {
+        done = true; clearTimeout(timer); cb(false, '原生云桥不可用，请用 JSON 导入');
+      }
     },
 
     /** 云端 AI：发问题，云端答案或降级本地（null = 本地） */
     askAI: function (question, word, entry, cb) {
-      if (!this.available) { cb(null); return; }
+      if (!this.isAvailable()) { cb(null); return; }
       var done = false;
       var timer = setTimeout(function () { if (!done) { done = true; cb(null); } }, TIMEOUT);
       this.once('ai.answer', function (p) { if (done) return; done = true; clearTimeout(timer); cb(String(p)); });
       this.once('ai.local', function () { if (done) return; done = true; clearTimeout(timer); cb(null); });
-      this.send('ai.ask', JSON.stringify({ q: question, word: word || '', entry: entry || {} }));
+      if (!this.send('ai.ask', JSON.stringify({ q: question, word: word || '', entry: entry || {} }))) {
+        done = true; clearTimeout(timer); cb(null);
+      }
     },
 
-    ready: function () { this.send('ready', ''); this.nativeReady = true; }
+    ready: function () { this.nativeReady = this.send('ready', ''); }
   };
 
   window.__WORDSHORE__ = {
-    onNativeMessage: function (msg) { bridge.dispatch(msg); },
+    onNativeMessage: function (msg) {
+      if (typeof msg === 'string') { try { msg = JSON.parse(msg); } catch (e) { return; } }
+      if (msg && msg.type) bridge.dispatch(msg);
+    },
     bridge: bridge
   };
   window.cloudBridge = bridge;

@@ -1,23 +1,31 @@
-# OOS 天翼云对象存储适配（部署时启用）
+# OOS 天翼云对象存储适配
 
-当前 `store.ts` 里的 OOS 适配段是占位抛错。部署时按以下步骤启用：
+当前 `src/backup/store.ts` 只实现本地文件存储，供 standalone 或明确配置持久目录的自定义 runtime 使用。普通函数环境没有持久存储时，备份接口返回 503；不会回退到系统临时目录。
 
-1. **控制台开通**：天翼云 → 对象存储（OOS/ZOS，以你账号可用产品为准）→ 创建 bucket（如 `wordshore-backup`）。
-2. **安装 SDK**：在 `services/api` 执行（以天翼云官方 Node SDK 包名为准，控制台 SDK 下载页会给出）：
-   ```bash
-   npm i <天翼云OOS SDK 包名>
-   ```
-3. **改写 `src/backup/store.ts` 中的 `oosPut/oosGet`** 两个函数为 SDK 的 putObject/getObject 调用，key 固定 `backup-latest.json`。
-4. **函数环境变量**（云函数控制台配置）：
-   | 变量 | 说明 |
-   |---|---|
-   | `OOS_BUCKET` | bucket 名 |
-   | `OOS_REGION` | 区域 |
-   | `OOS_AK` / `OOS_SK` | 访问密钥（建议用函数绑定的角色权限而非明文 SK） |
-5. 若暂不开通对象存储：文件兜底会把备份存到函数实例临时目录，**仅适合演示连调，不能当真实备份**（实例回收即失效）。演示期可以接受，README 中如实标注。
+## 接入步骤
 
-# 备选：表格式 KV
+1. 在天翼云控制台开通对象存储（OOS/ZOS，以账号实际产品为准），创建专用 bucket。
+2. 按天翼云官方 Node.js SDK 文档安装依赖，包名和认证方式以控制台文档为准，不要猜测 SDK 名称。
+3. 在 `src/backup/store.ts` 适配三个位置：
+   - `storageConfigured()`：识别正式 OOS 配置；
+   - `putBackup(key, content)`：调用 putObject；
+   - `getBackup(key)`：调用 getObject，未找到时返回 `null`。
+4. 保留现有路由的鉴权、2MB 限制、JSON 结构校验和客户端 key 生成逻辑。key 形如 `backup-<clientId>.json`，不要改回所有安装共用的 `backup-latest.json`。
+5. 配置环境变量（以实际 SDK 为准）：
 
-若函数计算产品自带 KV / 表格存储，把 `oosPut/oosGet` 改成对应 SDK 调用即可，接口签名不变（put(key, content) / get(key) -> string|null）。
+| 变量 | 说明 |
+|---|---|
+| `OOS_BUCKET` | 专用 bucket |
+| `OOS_REGION` | 区域 |
+| `OOS_AK` / `OOS_SK` | 仅在 SDK 需要时使用；优先绑定函数角色和最小权限，不把密钥写进源码 |
+
+## 验收要求
+
+- 使用至少两个不同 `x-wordshore-client` 上传，确认对象 key 和读取结果互相隔离。
+- 重启函数实例后仍能读取备份，才能称为持久化成功。
+- 模拟无权限、网络失败和不存在对象，确认接口返回明确错误而非伪报成功。
+- 不在日志、响应、截图或文档中输出访问密钥和同步口令。
+
+若改用函数计算自带 KV/表格存储，同样适配上述三个存储入口，路由协议无需变化。
 
 > AI生成

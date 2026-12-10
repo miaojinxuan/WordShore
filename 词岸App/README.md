@@ -17,7 +17,7 @@
 ├── services/api/              # Hono 云函数（部署到天翼云函数计算）
 │   ├── src/app.ts             # 路由（health/backup/ai）+ token 鉴权中间件
 │   ├── src/index.ts           # 平台入口适配层（天翼云 HTTP 事件 → Request 归一）
-│   ├── src/backup/store.ts    # 备份存储适配（OOS → 文件兜底）
+│   ├── src/backup/store.ts    # 按安装隔离的备份存储（standalone 本地文件；生产持久存储）
 │   ├── src/routes/ai.ts       # AI 讲解代理（key 只存云端，失败 503 → App 降级本地）
 │   ├── public/cloud.js        # H5 侧云桥适配层（8 秒超时必降级）
 │   ├── DEPLOY.md              # 部署手册（先看这个）
@@ -28,15 +28,9 @@
 
 ## 三步跑起来（对应用户视角）
 
-1. **放 H5 内核**：把 `D:\天翼云\词岸CET4\`（index.html + css/ + js/ + data/）整目录拷进
-   `apps/shell/static/hybrid/web/`，并给内核 `index.html` 增加两行：
-   ```html
-   <script src="cloud.js"></script>   <!-- 桥接层：从 services/api/public/ 拷入 -->
-   <script src="https://unpkg.com/@dcloudio/uni-webview-js@1.5.2/uni.webview.1.5.2.js"></script>
-   ```
-   （uni.webview 官方桥 JS：web-view 内页面引它之后 postMessage 才进 @message 事件；CDN 慢可下载放本地）
+1. **网页本体（已内置）**：直接双击 `apps/shell/static/hybrid/web/index.html`，Edge 即可离线运行，无需复制其他目录或安装依赖。
 2. **壳工程**：HBuilderX 打开 `apps/shell/` → 运行到 Android 基座 / 发行-云打包（Android APK）。
-3. **云函数**：按 `services/api/DEPLOY.md` 部署，地址填进 App 设置页。
+3. **云函数（可选）**：按 `services/api/DEPLOY.md` 部署，在 App 设置页填写云端根地址和同步口令。
 
 ## 架构职责（为什么这么切）
 
@@ -45,15 +39,15 @@
 | uni-app x 壳 | 页面容器、原生设置页、UTS 网络层 | web-view 内核照常独立可用 |
 | H5 内核（web-view） | 刷词/听写/速查/看板全部业务 + localStorage 持久化 | 与纯浏览器版完全一致 |
 | Hono 云函数 | 仅 3 件事：云备份 / AI 讲解代理 / 健康检查 | 503 + `degrade:local`，App 自动回本地 |
-| 对象存储 | 备份 JSON 一份 | 未配置时落函数临时目录（演示可，生产配 OOS） |
+| 持久存储 | 每个安装独立保存备份 JSON | 未配置持久目录或 OOS/KV 适配时明确返回 503，不写临时目录 |
 
-**核心不变式：任何云侧故障不进入用户核心路径**——断网、冷启动、未部署三种情况
-下，App 的刷词/听写/速查/看板功能 100% 可用，这也是赛题「打开即用」的兜底实现。
+**核心不变式：任何云侧故障不进入用户核心路径**——断网、冷启动、云端未部署时，刷词、听写、速查、看板等本地功能不依赖云函数；纯浏览器版本体可独立双击运行。
 
-## 与纯 H5 版（已交付的 词岸CET4/）的关系
+## 网页本体与 App 壳的关系
 
-- `词岸CET4/` = 单页纯前端版（浏览器双击即用，**演示与提交的保底形态**）
-- `词岸App/` = 本次技术栈改造版（App 形态 + 云增强，**决赛差异化形态**）
-- 两版共用同一 H5 内核源码与词库，内容零分叉
+- 网页本体唯一源码位置：`apps/shell/static/hybrid/web/`，浏览器双击 `index.html` 即用，是演示与提交的保底形态。
+- `apps/shell/` 通过 web-view 直接承载这份内核，并增加原生设置页、云备份和 AI 代理能力。
+- `services/api/public/cloud.js` 与内核根目录的 `cloud.js` 是同步副本，修改后需保持一致。
+- 本地学习状态与词库只有一份源码，不再依赖已删除的旧版目录。
 
 > AI生成

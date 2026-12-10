@@ -1,68 +1,88 @@
 /**
- * 云备份存储 · 存储适配层
- * 优先级：天翼云对象存储(OOS/ZOS) → 环境变量内嵌（小数据兜底） → 本地磁盘（仅 standalone 调试）
- * 统一接口：getBackup() / putBackup(json)
+ * 云备份存储与路由。
+ * standalone 默认写入项目内 .wordshore-data；也可显式配置 WORDSHORE_BACKUP_DIR。
+ * 函数生产环境未配置持久目录或正式 OOS/KV 适配时返回 503，绝不隐式写临时目录。
  */
 import { Hono } from 'hono'
-
-/* ===== 存储适配器（部署时按需启用一种，其余自动跳过） ===== */
-
-/** 1) 天翼云对象存储 SDK —— 部署后解开注释并配置环境变量
-    依赖：npm i cos-nodejs-sdk-v5 或天翼云官方 SDK（按控制台提供的 SDK 为准）
-    env： OOS_BUCKET / OOS_REGION / OOS_AK / OOS_SK
-*/
-async function oosPut(key, content) {
-  throw new Error('OOS 未配置：请在函数环境变量中配置 OOS_* 并启用 SDK 适配段')
-}
-async function oosGet(key) {
-  throw new Error('OOS 未配置')
-}
-
-/** 2) KV 兜底：直接用函数计算的临时可写目录（仅单实例调试，不保证持久） */
+import { bodyLimit } from 'hono/body-limit'
 import { promises as fs } from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
-const TMP = path.join(os.tmpdir(), 'wordshore')
 
-async function filePut(key, content) {
-  await fs.mkdir(TMP, { recursive: true })
-  await fs.writeFile(path.join(TMP, key), content, 'utf8')
-}
-async function fileGet(key) {
-  try { return await fs.readFile(path.join(TMP, key), 'utf8') } catch (e) { return null }
+const MAX_BACKUP_BYTES = 2 * 1024 * 1024
+const LOCAL_DIR = process.env.WORDSHORE_BACKUP_DIR
+  ? path.resolve(process.env.WORDSHORE_BACKUP_DIR)
+  : process.env.WORDSHORE_STANDALONE === '1'
+    ? path.resolve(process.cwd(), '.wordshore-data')
+    : ''
+
+function storageConfigured(): boolean {
+  return LOCAL_DIR.length > 0
 }
 
-/* ===== 统一存取（OOS 优先，失败回退文件） ===== */
-const BACKUP_KEY = 'backup-latest.json'
-async function putBackup(json) {
-  try { await oosPut(BACKUP_KEY, json) } catch (e) { await filePut(BACKUP_KEY, json) }
+/** clientId 只允许安全字符，避免路径穿越，并把不同安装隔离到不同文件。 */
+function backupKey(clientId: string): string | null {
+  return /^[A-Za-z0-9._-]{8,80}$/.test(clientId) ? `backup-${clientId}.json` : null
 }
-async function getBackup() {
-  try { const r = await oosGet(BACKUP_KEY); if (r) return r } catch (e) { /* fallthrough */ }
-  return fileGet(BACKUP_KEY)
+
+async function putBackup(key: string, content: string): Promise<void> {
+  if (!LOCAL_DIR) throw new Error('backup storage not configured')
+  await fs.mkdir(LOCAL_DIR, { recursive: true })
+  const target = path.join(LOCAL_DIR, key)
+  const temporary = `${target}.${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.tmp`
+  try {
+    await fs.writeFile(temporary, content, 'utf8')
+    await fs.rename(temporary, target)
+  } finally {
+    await fs.unlink(temporary).catch(() => undefined)
+  }
+}
+
+async function getBackup(key: string): Promise<string | null> {
+  if (!LOCAL_DIR) throw new Error('backup storage not configured')
+  try {
+    return await fs.readFile(path.join(LOCAL_DIR, key), 'utf8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw error
+  }
 }
 
 /* ===== 路由 ===== */
 export const backupRoute = new Hono()
 
 backupRoute
-  .put('/', async (c) => {
+  .put('/', bodyLimit({
+    maxSize: MAX_BACKUP_BYTES,
+    onError: (c) => c.json({ ok: false, error: 'backup too large (max 2MB)' }, 413)
+  }), async (c) => {
+    if (!storageConfigured()) return c.json({ ok: false, error: 'backup storage not configured' }, 503)
+    const key = backupKey(c.req.header('x-wordshore-client') || '')
+    if (!key) return c.json({ ok: false, error: 'missing or invalid x-wordshore-client' }, 400)
+
     const body = await c.req.text()
-    if (!body || body.length > 2 * 1024 * 1024) {
-      return c.json({ ok: false, error: 'invalid body (max 2MB)' }, 400)
-    }
-    // 简单校验：必须是含 words/log 的词岸备份结构
+    if (!body) return c.json({ ok: false, error: 'empty backup' }, 400)
     try {
-      const o = JSON.parse(body)
-      if (!('words' in o) || !('log' in o)) throw 0
-    } catch (e) {
+      const value: unknown = JSON.parse(body)
+      if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('invalid')
+      const candidate = value as Record<string, unknown>
+      if (!candidate.words || typeof candidate.words !== 'object' || Array.isArray(candidate.words) || !Array.isArray(candidate.log)) {
+        throw new Error('invalid')
+      }
+    } catch {
       return c.json({ ok: false, error: 'not a wordshore backup' }, 400)
     }
-    await putBackup(body)
-    return c.json({ ok: true, savedAt: Date.now(), bytes: body.length })
+
+    await putBackup(key, body)
+    return c.json({ ok: true, savedAt: Date.now(), bytes: Buffer.byteLength(body, 'utf8') })
   })
   .get('/', async (c) => {
-    const data = await getBackup()
+    if (!storageConfigured()) return c.json({ ok: false, error: 'backup storage not configured' }, 503)
+    const key = backupKey(c.req.header('x-wordshore-client') || '')
+    if (!key) return c.json({ ok: false, error: 'missing or invalid x-wordshore-client' }, 400)
+    const data = await getBackup(key)
     if (!data) return c.json({ ok: false, error: 'no backup yet' }, 404)
-    return c.text(data, 200, { 'content-type': 'application/json; charset=utf-8' })
+    return c.text(data, 200, {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store'
+    })
   })

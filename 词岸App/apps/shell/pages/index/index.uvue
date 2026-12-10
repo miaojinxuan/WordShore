@@ -7,6 +7,7 @@
       <text class="pill" v-if="cloudEnabled">☁ 云增强</text>
       <view class="flex1"></view>
       <text class="hint">距考试 {{ examDays }} 天</text>
+      <text class="settings-btn" @click="openSettings">设置</text>
     </view>
 
     <!-- 主体：web-view 承载 H5 内核（UI 100% 保留） -->
@@ -20,10 +21,6 @@
       </web-view>
     </view>
 
-    <!-- 调试脚注：桥接消息回显（提交前移除） -->
-    <view class="debugbar" v-if="cloudMsg !== ''">
-      <text class="debugtxt">{{ cloudMsg }}</text>
-    </view>
   </view>
 </template>
 

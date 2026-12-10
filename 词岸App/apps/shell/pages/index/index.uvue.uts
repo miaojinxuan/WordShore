@@ -1,70 +1,120 @@
 /**
  * index.uvue.uts · 页面逻辑（UTS）
- * （template 在 index.uvue，逻辑与模板分离便于评审）
+ * web-view 双向通信依据 uni-app x 官方 WebViewContext.evalJS()。
  */
 import { CloudAPI } from '../../utssdk/app-android/cloud.uts'
 
+type IndexPageData = {
+  statusbarH : number
+  webViewSrc : string
+  cloudEnabled : boolean
+  cloudMsg : string
+  examDays : string
+}
+
+// 官方文档建议上下文不要挂到 Vue 响应式 data 上，避免代理后无法调用。
+let webviewContext : WebViewContext | null = null
+
 export default {
-  data() {
+  data() : IndexPageData {
     return {
       statusbarH: 0,
       webViewSrc: '/hybrid/web/index.html',
       cloudEnabled: false,
       cloudMsg: '',
-      examDays: '63'
+      examDays: '0'
     }
   },
-  onLoad(query : Map<string, any> | null) {
+  onLoad(query : OnLoadOptions) {
     const sys = uni.getWindowInfo()
     this.statusbarH = sys.statusBarHeight
-    const demo = (query && query.get('demo')) || ''
-    if (demo === '1') {
-      this.webViewSrc += '?demo=1'
-    }
-    this.cloudEnabled = uni.getStorageSync('wordshore.cloud.enabled') === true
-    // 考试倒计时：从本地存储读，无则默认 2027-06-19
-    const exam = uni.getStorageSync('wordshore.exam.date') || '2027-06-19'
-    this.examDays = String(this.calcDays(exam))
+    const demo = query['demo'] ?? ''
+    if (demo === '1') this.webViewSrc += '?demo=1'
+    uni.$on('wordshore-backup-request', this.onBackupRequest)
+    uni.$on('wordshore-restore-request', this.onRestoreRequest)
+  },
+  onReady() {
+    webviewContext = uni.createWebViewContext('hybridWeb', this)
+    this.syncSettings()
+  },
+  onShow() {
+    this.syncSettings()
+  },
+  onUnload() {
+    uni.$off('wordshore-backup-request', this.onBackupRequest)
+    uni.$off('wordshore-restore-request', this.onRestoreRequest)
+    webviewContext = null
   },
   methods: {
     calcDays(dateStr : string) : number {
       const target = new Date(dateStr).getTime()
-      const now = Date.now()
-      const d = Math.ceil((target - now) / 86400000)
+      const d = Math.ceil((target - Date.now()) / 86400000)
       return d > 0 ? d : 0
     },
+    syncSettings() {
+      this.cloudEnabled = uni.getStorageSync('wordshore.cloud.enabled') === true
+      const exam = String(uni.getStorageSync('wordshore.exam.date') || '2027-06-19')
+      this.examDays = String(this.calcDays(exam))
+      this.postToH5('cloudConfig', {
+        enabled: this.cloudEnabled,
+        baseUrl: String(uni.getStorageSync('wordshore.cloud.baseurl') || '')
+      })
+      this.postToH5('examDate', exam)
+    },
+    openSettings() {
+      uni.switchTab({ url: '/pages/settings/settings' })
+    },
+    onBackupRequest() {
+      this.postToH5('backup.request', '')
+    },
+    onRestoreRequest() {
+      this.postToH5('restore.request', '')
+    },
     onWebViewMessage(ev : UniWebViewMessageEvent) {
-      let type = ''
-      let payload = ''
       try {
-        const raw = ev.detail && ev.detail.data ? ev.detail.data : ev.data
-        const obj = (typeof raw === 'string') ? JSON.parse(raw) : (Array.isArray(raw) ? raw[0] : raw)
-        type = obj.type || ''
-        payload = obj.payload || ''
+        // 4.13 起 detail.data 为数组；同时兼容旧版 Map 与 JSON 字符串。
+        let raw = ev.detail.data as any
+        if (Array.isArray(raw)) raw = raw[0]
+        if (typeof raw === 'string') raw = JSON.parse(raw as string)
+        else raw = JSON.parse(JSON.stringify(raw))
+        const type = String(raw['type'] ?? '')
+        const payload = raw['payload'] ?? ''
+        this.handleBridgeMessage(type, payload)
       } catch (e) {
         this.cloudMsg = '桥接消息解析失败'
-        return
       }
+    },
+    handleBridgeMessage(type : string, payload : any) {
       switch (type) {
         case 'backup.upload': this.doBackupUpload(String(payload)); break
         case 'backup.download': this.doBackupDownload(); break
         case 'ai.ask': this.doCloudAI(String(payload)); break
-        case 'ready': this.cloudMsg = 'H5 内核已就绪'; break
-        default: this.cloudMsg = '桥接消息：' + type
+        case 'backup.result': uni.$emit('wordshore-backup-result', payload); break
+        case 'ready': this.syncSettings(); break
+        default: this.cloudMsg = '未知桥接消息：' + type
       }
     },
     onWebViewError() {
-      this.cloudMsg = 'H5 内核加载失败（请确认 static/hybrid/web 已放置产物）'
+      this.cloudMsg = 'H5 内核加载失败'
+      uni.showToast({ title: '学习内核加载失败，请重新运行', icon: 'none' })
     },
     doBackupUpload(json : string) {
+      if (!this.cloudEnabled) {
+        this.postToH5('backup.fail', '请先在「设置」页启用云增强并配置云端')
+        return
+      }
       CloudAPI.backupUpload(json, (ok : boolean, text : string) => {
-        this.cloudMsg = ok ? '云备份已上传 ✓' : ('云备份失败（本地数据未受影响）：' + text)
+        this.cloudMsg = ok ? '云备份已上传' : '云备份失败，本地数据未受影响'
         this.postToH5(ok ? 'backup.ok' : 'backup.fail', text)
       })
     },
     doBackupDownload() {
+      if (!this.cloudEnabled) {
+        this.postToH5('backup.fail', '请先在「设置」页启用云增强并配置云端')
+        return
+      }
       CloudAPI.backupDownload((ok : boolean, text : string) => {
-        this.cloudMsg = ok ? '云端备份已拉取 ✓' : ('拉取失败：' + text)
+        this.cloudMsg = ok ? '云端备份已拉取' : '云端备份拉取失败'
         this.postToH5(ok ? 'backup.data' : 'backup.fail', text)
       })
     },
@@ -74,18 +124,14 @@ export default {
         return
       }
       CloudAPI.aiAsk(question, (ok : boolean, text : string) => {
-        if (!ok) this.postToH5('ai.local', text)
-        else this.postToH5('ai.answer', text)
+        this.postToH5(ok ? 'ai.answer' : 'ai.local', text)
       })
     },
-    postToH5(type : string, payload : string) {
-      // uni-app x web-view 双向消息：经 evaluateScript 通知 H5 桥
-      uni.$emit('wordshore-post', { type, payload } as any)
-      this.webviewEval('window.__WORDSHORE__.onNativeMessage(' + JSON.stringify({ type, payload }) + ')')
-    },
-    webviewEval(js : string) {
-      // 由 uni_modules 或插件通道执行；骨架期以占位实现，编译期用官方 API 替换
-      // 详见 docs/bridge-protocol.md
+    postToH5(type : string, payload : any) {
+      if (webviewContext == null) return
+      const message = { type: type, payload: payload }
+      const js = 'window.__WORDSHORE__&&window.__WORDSHORE__.onNativeMessage(' + JSON.stringify(message) + ');'
+      webviewContext?.evalJS(js)
     }
   }
 }

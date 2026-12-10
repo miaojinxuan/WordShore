@@ -1,6 +1,6 @@
 /* ============================================================
  * 词岸 CET-4 参赛版 · 词库数据
- * 收录 140 条 CET-4 考纲核心 / 高频词，字段：
+ * 收录 142 条 CET-4 考纲核心 / 高频词，字段：
  *   w 单词 · ipa 音标 · pos 词性 · zh 中文释义 · en 英文释义
  *   ex 典型例句 · exZh 例句翻译 · tag 题型标签 · src 出处标注
  *   syn 近义词 · root 词根助记 · coll 常见搭配（可选）
@@ -8,9 +8,12 @@
  * 例句为贴合考题语境的教学典型句，第二阶段将逐条替换为
  * 已核验的真题原句（对应排期 12.15）。
  * ============================================================ */
-const WORDS = [];
+var WORDS = window.WORDS || [];
+window.WORDS = WORDS;
 function W(w, ipa, pos, zh, en, ex, exZh, tag, src, syn, root, coll){
+  if (WORDS.some(item => item.w === w)) return false;
   WORDS.push({ w, ipa, pos, zh, en, ex, exZh, tag, src: src || '考纲核心词', syn: syn || '', root: root || '', coll: coll || '' });
+  return true;
 }
 /* ---------- 高频 + 阅读（学术动词类） ---------- */
 W('abandon','/əˈbændən/','v.','放弃，抛弃','give up completely','He had to abandon the plan due to lack of funds.','由于资金不足，他不得不放弃该计划。',['high','read'],'高频词表','quit, give up','ab-(离开)+bandon(控制)→彻底放手','');

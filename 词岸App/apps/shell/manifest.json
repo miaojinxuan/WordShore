@@ -10,35 +10,5 @@
     "compilerVersion": 3,
     "nvueLaunchMode": "development"
   },
-  "transformPx": false,
-  "pages": [
-    {
-      "path": "pages/index/index",
-      "style": {
-        "navigationStyle": "custom",
-        "pageOrientation": "portrait"
-      }
-    },
-    {
-      "path": "pages/settings/settings",
-      "style": {
-        "navigationBarTitleText": "设置",
-        "navigationBarBackgroundColor": "#E7D8BE",
-        "navigationBarTextStyle": "black"
-      }
-    }
-  ],
-  "globalStyle": {
-    "pageOrientation": "portrait"
-  },
-  "tabBar": {
-    "color": "#8A6E4E",
-    "selectedColor": "#C97792",
-    "backgroundColor": "#FBF5E6",
-    "borderStyle": "black",
-    "list": [
-      { "pagePath": "pages/index/index", "text": "学习" },
-      { "pagePath": "pages/settings/settings", "text": "设置" }
-    ]
-  }
+  "transformPx": false
 }

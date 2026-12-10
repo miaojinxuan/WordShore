@@ -13,21 +13,41 @@ import { aiRoute } from './routes/ai.js'
 
 const app = new Hono()
 
-/* ---- CORS：允许 H5 内核浏览器直连演示模式跨域访问（App 端走原生桥不受影响） ---- */
+/* ---- CORS：仅放行显式配置的来源；原生 uni.request 通常无 Origin，不受影响。 ---- */
+const ALLOWED_ORIGINS = new Set(
+  (process.env.WORDSHORE_CORS_ORIGINS || '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter((origin) => origin.length > 0)
+)
+
 app.use('*', async (c, next) => {
-  c.header('Access-Control-Allow-Origin', '*')
+  const origin = c.req.header('origin') || ''
+  if (origin && !ALLOWED_ORIGINS.has(origin)) {
+    return c.json({ ok: false, error: 'origin not allowed' }, 403)
+  }
+  if (origin) {
+    c.header('Access-Control-Allow-Origin', origin)
+    c.header('Vary', 'Origin')
+  }
   c.header('Access-Control-Allow-Methods', 'GET,PUT,POST,OPTIONS')
-  c.header('Access-Control-Allow-Headers', 'content-type,x-wordshore-token')
-  if (c.req.method === 'OPTIONS') return c.text('', 204)
+  c.header('Access-Control-Allow-Headers', 'content-type,x-wordshore-token,x-wordshore-client')
+  if (c.req.method === 'OPTIONS') return c.body(null, 204)
   await next()
 })
 
-/* ---- 极简鉴权：App 端设置页配置的同步口令（防接口被滥用刷量） ---- */
+/* ---- health 公开；备份与 AI 必须同时配置服务端口令和客户端口令。 ---- */
 const TOKEN = process.env.WORDSHORE_TOKEN || ''
 app.use('/api/*', async (c, next) => {
-  if (TOKEN && c.req.header('x-wordshore-token') !== TOKEN) {
-    return c.json({ ok: false, error: 'unauthorized' }, 401)
+  if (c.req.path === '/api/health') {
+    await next()
+    return
   }
+  if (!TOKEN) return c.json({ ok: false, error: 'server token not configured', degrade: 'local' }, 503)
+  if (c.req.header('x-wordshore-token') !== TOKEN) {
+    return c.json({ ok: false, error: 'unauthorized', degrade: 'local' }, 401)
+  }
+  c.header('Cache-Control', 'no-store')
   await next()
 })
 
@@ -36,6 +56,9 @@ app.route('/api/backup', backupRoute)
 app.route('/api/ai', aiRoute)
 
 app.notFound((c) => c.json({ ok: false, error: 'not found' }, 404))
-app.onError((err, c) => c.json({ ok: false, error: String(err && err.message || err) }, 500))
+app.onError((err, c) => {
+  console.error('[wordshore-api] request failed:', err instanceof Error ? err.name : 'Error')
+  return c.json({ ok: false, error: 'internal server error', degrade: 'local' }, 500)
+})
 
 export { app }

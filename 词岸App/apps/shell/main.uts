@@ -1,2 +1,8 @@
 ﻿// 词岸 uni-app x 壳 · 入口
-export { createApp } from 'uni'
+import App from './App'
+import { createSSRApp } from 'vue'
+
+export function createApp() {
+  const app = createSSRApp(App)
+  return { app }
+}

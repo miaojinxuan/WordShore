@@ -10,8 +10,13 @@
       </view>
       <view class="row">
         <text class="row-label">云端地址</text>
-        <input class="row-input" v-model="cloudUrl" placeholder="https://xxxx.ctyun.cn/api" />
+        <input class="row-input" v-model="cloudUrl" placeholder="https://xxxx.ctyun.cn" />
       </view>
+      <view class="row">
+        <text class="row-label">同步口令</text>
+        <input class="row-input" v-model="cloudToken" password placeholder="与云函数环境变量保持一致" />
+      </view>
+      <text class="card-desc">地址填到域名根路径，不要包含 /api；口令仅保存在本机，并随云备份或 AI 请求发送到你配置的云端。</text>
       <view class="rowbtns">
         <view class="btn primary" @click="saveConfig"><text class="btntxt">保存并测试连通</text></view>
         <view class="btn" @click="backupNow"><text class="btntxt2">立即备份到云端</text></view>

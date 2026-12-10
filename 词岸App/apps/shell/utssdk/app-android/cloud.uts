@@ -8,64 +8,111 @@
  * 这里拆成 app-android 目录是预留原生 HTTP 客户端替换位。
  */
 export class CloudAPI {
-  static baseUrl : string = ''   // 部署后由设置页写入 storage，运行时读取
+  static baseUrl : string = ''
 
-  static loadConfig() : boolean {
-    const u = uni.getStorageSync('wordshore.cloud.baseurl')
-    if (u != null && String(u).length > 0) {
-      this.baseUrl = String(u)
-      return true
-    }
-    return false
+  /** 统一保存域名根路径，避免用户填写 /api 后重复拼接。 */
+  static normalizeBaseUrl(value : string) : string {
+    let url = value.trim()
+    while (url.endsWith('/')) url = url.substring(0, url.length - 1)
+    if (url.toLowerCase().endsWith('/api')) url = url.substring(0, url.length - 4)
+    return url
   }
 
-  /** 云备份上传：PUT /api/backup 带 JSON body */
+  static loadConfig() : boolean {
+    const saved = uni.getStorageSync('wordshore.cloud.baseurl')
+    this.baseUrl = saved == null ? '' : this.normalizeBaseUrl(String(saved))
+    return this.baseUrl.length > 0
+  }
+
+  static token() : string {
+    const saved = uni.getStorageSync('wordshore.cloud.token')
+    return saved == null ? '' : String(saved).trim()
+  }
+
+  /** 每个安装使用独立标识，云端按它隔离备份；不包含个人信息。 */
+  static clientId() : string {
+    const saved = uni.getStorageSync('wordshore.cloud.clientid')
+    let id = saved == null ? '' : String(saved)
+    if (id.length === 0) {
+      id = 'ws-' + Date.now().toString() + '-' + Math.floor(Math.random() * 1000000000).toString()
+      uni.setStorageSync('wordshore.cloud.clientid', id)
+    }
+    return id
+  }
+
+  static prepare() : string {
+    if (!this.loadConfig()) return '未配置云端地址'
+    if (this.token().length === 0) return '未配置同步口令'
+    return ''
+  }
+
+  static headers() : any {
+    return {
+      'content-type': 'application/json',
+      'x-wordshore-token': this.token(),
+      'x-wordshore-client': this.clientId()
+    }
+  }
+
+  static responseText(data : any) : string {
+    return typeof data === 'string' ? data as string : JSON.stringify(data)
+  }
+
+  /** 云备份上传：PUT /api/backup 带原始备份 JSON。 */
   static backupUpload(json : string, cb : (ok : boolean, text : string) => void) {
-    if (!this.loadConfig()) { cb(false, '未配置云端地址'); return }
+    const configError = this.prepare()
+    if (configError !== '') { cb(false, configError); return }
     uni.request({
       url: this.baseUrl + '/api/backup',
       method: 'PUT',
       data: json,
-      header: { 'content-type': 'application/json' },
+      header: this.headers(),
+      timeout: 12000,
       success: (res) => {
-        cb(res.statusCode >= 200 && res.statusCode < 300, String(res.data))
+        const ok = res.statusCode >= 200 && res.statusCode < 300
+        cb(ok, ok ? '云备份已上传' : this.responseText(res.data))
       },
       fail: (err) => { cb(false, err.errMsg) }
     } as any)
   }
 
-  /** 云备份下载：GET /api/backup */
+  /** 云备份下载：GET /api/backup。 */
   static backupDownload(cb : (ok : boolean, text : string) => void) {
-    if (!this.loadConfig()) { cb(false, '未配置云端地址'); return }
+    const configError = this.prepare()
+    if (configError !== '') { cb(false, configError); return }
     uni.request({
       url: this.baseUrl + '/api/backup',
       method: 'GET',
+      header: this.headers(),
+      timeout: 12000,
       success: (res) => {
         const ok = res.statusCode >= 200 && res.statusCode < 300
-        cb(ok, typeof res.data === 'string' ? res.data as string : JSON.stringify(res.data))
+        cb(ok, this.responseText(res.data))
       },
       fail: (err) => { cb(false, err.errMsg) }
     } as any)
   }
 
-  /** 云端 AI 讲解：POST /api/ai {q, word} */
+  /** 云端 AI：question 已是完整 JSON 字符串，必须原样发送，不能再次包装。 */
   static aiAsk(question : string, cb : (ok : boolean, text : string) => void) {
-    if (!this.loadConfig()) { cb(false, '未配置云端地址'); return }
+    const configError = this.prepare()
+    if (configError !== '') { cb(false, configError); return }
     uni.request({
       url: this.baseUrl + '/api/ai',
       method: 'POST',
-      data: { q: question },
-      header: { 'content-type': 'application/json' },
+      data: question,
+      header: this.headers(),
+      timeout: 20000,
       success: (res) => {
         const ok = res.statusCode >= 200 && res.statusCode < 300
-        let text = ''
+        const raw = this.responseText(res.data)
+        if (!ok) { cb(false, raw); return }
+        let text = raw
         try {
-          const obj = JSON.parse(typeof res.data === 'string' ? (res.data as string) : JSON.stringify(res.data))
-          text = obj.answer || JSON.stringify(obj)
-        } catch (e) {
-          text = String(res.data)
-        }
-        cb(ok, text)
+          const obj = JSON.parse(raw)
+          text = String(obj['answer'] ?? raw)
+        } catch (e) { }
+        cb(true, text)
       },
       fail: (err) => { cb(false, err.errMsg) }
     } as any)

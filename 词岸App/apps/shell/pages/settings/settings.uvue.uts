@@ -8,6 +8,7 @@ export default {
     return {
       cloudEnabled: false,
       cloudUrl: '',
+      cloudToken: '',
       lastResult: '',
       examDate: '2027-06-19'
     }
@@ -15,23 +16,48 @@ export default {
   onLoad() {
     this.cloudEnabled = uni.getStorageSync('wordshore.cloud.enabled') === true
     this.cloudUrl = String(uni.getStorageSync('wordshore.cloud.baseurl') || '')
+    this.cloudToken = String(uni.getStorageSync('wordshore.cloud.token') || '')
     this.examDate = String(uni.getStorageSync('wordshore.exam.date') || '2027-06-19')
+    uni.$on('wordshore-backup-result', this.onBackupResult)
+  },
+  onUnload() {
+    uni.$off('wordshore-backup-result', this.onBackupResult)
   },
   methods: {
     toggleCloud(e : UniSwitchChangeEvent) {
       this.cloudEnabled = e.detail.value
       uni.setStorageSync('wordshore.cloud.enabled', this.cloudEnabled)
-      uni.$emit('wordshore-cloud-changed', this.cloudEnabled)   // 通知主页面
+      uni.$emit('wordshore-cloud-changed', this.cloudEnabled)
+      if (this.cloudEnabled && this.cloudToken.trim().length === 0) {
+        this.lastResult = '请填写云端地址和同步口令，再保存并测试连通'
+      }
+    },
+    persistConfig() : boolean {
+      const url = CloudAPI.normalizeBaseUrl(this.cloudUrl)
+      if (!url.startsWith('https://') && !url.startsWith('http://')) {
+        this.lastResult = '请输入以 http:// 或 https:// 开头的云端根地址'
+        return false
+      }
+      this.cloudUrl = url
+      this.cloudToken = this.cloudToken.trim()
+      uni.setStorageSync('wordshore.cloud.baseurl', url)
+      uni.setStorageSync('wordshore.cloud.token', this.cloudToken)
+      uni.$emit('wordshore-cloud-changed', this.cloudEnabled)
+      return true
     },
     saveConfig() {
-      uni.setStorageSync('wordshore.cloud.baseurl', this.cloudUrl)
-      // 连通测试：直接调 AI 端点的 health 路由
-      const saved = this.cloudUrl
+      if (!this.persistConfig()) return
+      const url = this.cloudUrl
+      this.lastResult = '正在测试连通…'
       uni.request({
-        url: saved + '/api/health',
+        url: url + '/api/health',
+        method: 'GET',
+        timeout: 10000,
         success: (res) => {
           if (res.statusCode === 200) {
-            this.lastResult = '连通正常 ✓（HTTP 200）'
+            this.lastResult = this.cloudToken.length > 0
+              ? '云端连通正常，配置已保存'
+              : '云端连通正常；云备份和 AI 还需要填写同步口令'
           } else {
             this.lastResult = '云端可达但返回 ' + res.statusCode + '，请核对部署'
           }
@@ -42,17 +68,41 @@ export default {
       } as any)
     },
     saveExam() {
+      const parts = this.examDate.split('-')
+      const validShape = parts.length === 3 && parts[0].length === 4 && parts[1].length === 2 && parts[2].length === 2
+      if (!validShape || isNaN(new Date(this.examDate + 'T00:00:00').getTime())) {
+        this.lastResult = '考试日期格式应为 YYYY-MM-DD'
+        return
+      }
       uni.setStorageSync('wordshore.exam.date', this.examDate)
       uni.$emit('wordshore-exam-changed', this.examDate)
       this.lastResult = '考试日期已保存：' + this.examDate
     },
+    checkBackupConfig() : boolean {
+      if (!this.cloudEnabled) {
+        this.lastResult = '请先启用云增强并保存配置'
+        return false
+      }
+      if (CloudAPI.normalizeBaseUrl(this.cloudUrl).length === 0 || this.cloudToken.trim().length === 0) {
+        this.lastResult = '请先填写云端根地址和同步口令并保存'
+        return false
+      }
+      return true
+    },
     backupNow() {
-      uni.$emit('wordshore-backup-request', {})   // 主页面监听后从 H5 桥取数据上传
-      this.lastResult = '已发起备份（数据经 H5 内核导出后上传）…'
+      if (!this.checkBackupConfig()) return
+      if (!this.persistConfig()) return
+      uni.$emit('wordshore-backup-request', {})
+      this.lastResult = '已发起备份，正在等待学习内核导出数据…'
     },
     restoreNow() {
+      if (!this.checkBackupConfig()) return
+      if (!this.persistConfig()) return
       uni.$emit('wordshore-restore-request', {})
-      this.lastResult = '已发起云端恢复…'
+      this.lastResult = '已发起恢复，请在学习页确认覆盖提示…'
+    },
+    onBackupResult(result : any) {
+      this.lastResult = String(result['message'] ?? result['text'] ?? '云操作已结束')
     }
   }
 }
