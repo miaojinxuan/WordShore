@@ -1,0 +1,2 @@
+﻿// 词岸 uni-app x 壳 · 入口
+export { createApp } from 'uni'

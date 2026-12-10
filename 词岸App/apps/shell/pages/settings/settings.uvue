@@ -1,0 +1,40 @@
+<template>
+  <view class="page">
+    <!-- 云增强配置 -->
+    <view class="card">
+      <text class="card-title">云增强（可选）</text>
+      <text class="card-desc">云函数仅承担跨设备备份与 AI 讲解。关闭或不可用时，全部功能仍在本地完整可用。</text>
+      <view class="row">
+        <text class="row-label">启用云增强</text>
+        <switch :checked="cloudEnabled" @change="toggleCloud" color="#E8A0B4"></switch>
+      </view>
+      <view class="row">
+        <text class="row-label">云端地址</text>
+        <input class="row-input" v-model="cloudUrl" placeholder="https://xxxx.ctyun.cn/api" />
+      </view>
+      <view class="rowbtns">
+        <view class="btn primary" @click="saveConfig"><text class="btntxt">保存并测试连通</text></view>
+        <view class="btn" @click="backupNow"><text class="btntxt2">立即备份到云端</text></view>
+        <view class="btn" @click="restoreNow"><text class="btntxt2">从云端恢复</text></view>
+      </view>
+      <text class="result" v-if="lastResult != ''">{{ lastResult }}</text>
+    </view>
+
+    <!-- 学习设置（同步 H5 内核） -->
+    <view class="card">
+      <text class="card-title">学习设置</text>
+      <view class="row">
+        <text class="row-label">考试日期</text>
+        <input class="row-input" type="text" v-model="examDate" placeholder="2027-06-19" />
+      </view>
+      <view class="rowbtns"><view class="btn primary" @click="saveExam"><text class="btntxt">保存</text></view></view>
+    </view>
+
+    <view class="foot">
+      <text class="foot-txt">词岸 · CET-4 考证冲刺助手 v1.0.0</text>
+      <text class="foot-txt">本地优先 · 数据不出本机 · 云功能可选</text>
+    </view>
+  </view>
+</template>
+
+<script lang="uts" src="./settings.uvue.uts"></script>

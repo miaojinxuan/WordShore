@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>词岸 · CET-4 考证冲刺助手</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/lxgw-wenkai-webfont@1.1.0/css/style.css" />
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+<!-- 撕边滤镜 -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <filter id="tornEdge" x="-10%" y="-10%" width="120%" height="120%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.045" numOctaves="4" seed="8" stitchTiles="stitch" result="noise"/>
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="9" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+  </defs>
+</svg>
+
+<div id="nebula"><div id="particles"></div></div>
+
+<div id="app">
+  <!-- ===== 左栏：牛皮纸文件夹 ===== -->
+  <aside id="sidebar" class="panel">
+    <div class="side-head"><div class="logo">词</div><div class="brand">词岸<small>CET-4 · 本地手账</small></div></div>
+    <div class="side-scroll">
+      <div class="group-label">学习</div>
+      <button class="side-row active" data-view="study"><span class="ic">▤</span>高速刷词<small id="nStudy">0</small></button>
+      <button class="side-row" data-view="dictation"><span class="ic">✎</span>听写训练<small id="nDict">0</small></button>
+      <button class="side-row" data-view="lookup"><span class="ic">⌕</span>考点速查<small id="nWords">0</small></button>
+      <button class="side-row" data-view="stats"><span class="ic">◔</span>学习统计</button>
+      <button class="side-row" data-view="checkin"><span class="ic">❤</span>打卡与计划</button>
+      <div class="group-label">词书</div>
+      <button class="side-row deck-row selected" data-deck="all"><span class="deck-dot" style="background:#E8A0B4"></span>全部词库<small id="dkAll">0</small></button>
+      <button class="side-row deck-row" data-deck="high"><span class="deck-dot" style="background:#E5A45F"></span>高频词<small id="dkHigh">0</small></button>
+      <button class="side-row deck-row" data-deck="read"><span class="deck-dot" style="background:#7FA3BA"></span>阅读词<small id="dkRead">0</small></button>
+      <button class="side-row deck-row" data-deck="listen"><span class="deck-dot" style="background:#A78FC9"></span>听力词<small id="dkListen">0</small></button>
+      <button class="side-row deck-row" data-deck="write"><span class="deck-dot" style="background:#7CA56C"></span>写作词<small id="dkWrite">0</small></button>
+      <button class="side-row deck-row" data-deck="trans"><span class="deck-dot" style="background:#E0808F"></span>翻译词<small id="dkTrans">0</small></button>
+      <div class="group-label">今日</div>
+      <button class="side-row" id="rowDue"><span class="ic">↺</span>待复习<small id="nDue">0</small></button>
+      <button class="side-row" id="rowNew"><span class="ic">✦</span>新词<small id="nNew">0</small></button>
+      <button class="side-row" id="rowStar"><span class="ic">★</span>生词本<small id="nStar">0</small></button>
+      <div class="group-label">工具</div>
+      <button class="side-row" data-view="manage"><span class="ic">⛁</span>数据管理</button>
+    </div>
+    <div class="side-foot">
+      <svg class="goal-ring" viewBox="0 0 36 36"><circle class="goal-bg" cx="18" cy="18" r="15"></circle><circle class="goal-fg" id="goalFg" cx="18" cy="18" r="15"></circle></svg>
+      <div class="goal-txt">今日目标 <b id="goalNum">0/40</b></div>
+      <button class="icon-btn" id="themeBtn" title="切换白日 / 夜读" style="margin-left:auto;border:0;background:transparent">◐</button>
+    </div>
+  </aside>
+
+  <!-- ===== 中栏：今日队列 ===== -->
+  <aside id="queue" class="panel">
+    <span class="q-tape" aria-hidden="true"></span>
+    <div class="queue-head"><h2>今日队列</h2><span class="pill" id="qPill">0 张</span></div>
+    <div class="queue-list" id="queueList"></div>
+  </aside>
+
+  <!-- ===== 右栏：学习舞台 ===== -->
+  <main id="stage" class="panel">
+    <div class="stage-head">
+      <div class="crumbs" id="crumbs"><b>高速刷词</b></div>
+      <div class="top-tools">
+        <div class="countdown">距四级考试 <b id="examDays">--</b> 天</div>
+        <button class="icon-btn" id="sideBtn" title="折叠文件夹">☰</button>
+      </div>
+    </div>
+    <div class="view-seg" id="viewSeg">
+      <button class="active" data-view="study">刷词</button>
+      <button data-view="dictation">听写</button>
+      <button data-view="lookup">速查</button>
+      <button data-view="stats">统计</button>
+      <button data-view="checkin">打卡</button>
+    </div>
+
+    <!-- 刷词 -->
+    <section class="pane active" id="pane-study">
+      <div class="stage-top">
+        <div class="tag-row" id="tagRow"></div>
+        <div class="progress-tri">
+          <span class="num">今日</span>
+          <div class="track"><i class="seg-low" id="segLow"></i><i class="seg-mid" id="segMid"></i><i class="seg-high" id="segHigh"></i></div>
+          <span class="num" id="progNum">0/40</span>
+        </div>
+      </div>
+      <div class="component-bar">
+        <div class="skin-picker">
+          <span>卡片纸材</span>
+          <button data-skin="kraft" style="--swatch:linear-gradient(145deg,#EBD2AB,#D8B984)" title="牛皮纸"></button>
+          <button data-skin="grid" class="active" style="--swatch:repeating-linear-gradient(0deg,rgba(140,110,70,.3) 0 1px,transparent 1px 5px),repeating-linear-gradient(90deg,rgba(140,110,70,.3) 0 1px,transparent 1px 5px),#FDFBF3" title="方格纸"></button>
+          <button data-skin="lined" style="--swatch:repeating-linear-gradient(180deg,transparent 0 4px,rgba(140,110,70,.32) 4px 5px),#FDF9EE" title="横线纸"></button>
+          <button data-skin="dot" style="--swatch:radial-gradient(rgba(121,160,108,.45) 1.2px,transparent 1.3px) 0 0/5px 5px,#FDFBF3" title="波点纸"></button>
+          <button data-skin="blossom" style="--swatch:linear-gradient(150deg,#FCEFF1,#F6DCE2)" title="樱花纸"></button>
+        </div>
+      </div>
+      <div class="stage-scroll">
+        <article class="word-card" id="wordCard" data-state="front" data-skin="grid">
+          <div class="card-head">
+            <div>
+              <div class="word-hero" id="wordHero">word</div>
+              <div class="word-phonetic"><span class="ipa" id="wordIpa">/—/</span><button class="play-mini" id="btnSpeak" title="播放发音">▷</button></div>
+            </div>
+            <button class="bookmark-btn" id="btnStar" title="加入 / 移出生词本">☆</button>
+          </div>
+          <div class="word-meaning"><span class="pos" id="wordPos">—</span><span class="zh" id="wordZh">—</span><span class="sub" id="wordSub"></span></div>
+          <div class="front-cta"><button class="btn btn-primary btn-block" id="btnFlip">翻开看释义与例句 →</button></div>
+          <div class="detail-block open" id="detailBlock">
+            <div class="fold-head" id="foldHead"><span class="chev">▸</span><span>真题语境例句 ☆☆</span></div>
+            <div class="fold-body"><div>
+              <div class="ex-box">
+                <div class="ex-en" id="exEn">—</div>
+                <div class="ex-zh" id="exZh">—</div>
+                <div class="src" id="exSrc">—</div>
+              </div>
+            </div></div>
+          </div>
+          <div class="tab-row">
+            <button class="tab-btn active" data-tab="syn">≈ 近义</button>
+            <button class="tab-btn" data-tab="coll">◫ 搭配</button>
+            <button class="tab-btn" data-tab="memo">✦ 记忆法</button>
+            <button class="tab-btn" data-tab="ai">✦ AI 讲解</button>
+          </div>
+          <div class="tab-body" id="tabBody">—</div>
+          <div class="grade-row">
+            <button class="grade listen" id="gListen" title="播放发音（不计分）">朗读</button>
+            <button class="grade again" data-q="2" title="快键 1">再学</button>
+            <button class="grade hard" data-q="3" title="快键 2">困难</button>
+            <button class="grade good" data-q="4" title="快键 3">良好</button>
+            <button class="grade easy" data-q="5" title="快键 4">简单</button>
+          </div>
+        </article>
+      </div>
+      <div class="nav-dock"><div class="dock">
+        <button class="nav-btn" id="dockPrev">← 返回</button>
+        <button class="nav-btn" id="dockSpeak">▷ 播放</button>
+        <button class="nav-btn" id="dockStar">☆ 标记</button>
+        <span class="nav-sep"></span>
+        <button class="nav-btn primary" id="dockSkip">下一个 →</button>
+      </div></div>
+    </section>
+
+    <!-- 听写 -->
+    <section class="pane" id="pane-dictation">
+      <div class="stage-scroll"><div class="dict-stage">
+        <div class="dict-label">听单词发音 · 在英语本上拼出词形</div>
+        <div class="play-big" id="dictPlay" title="重听（Tab）">▷</div>
+        <div class="four-line">
+          <input class="dict-input" id="dictInput" placeholder="拼写听到的单词…" autocomplete="off" spellcheck="false" />
+        </div>
+        <div class="dict-session" id="dictSession">本次听写 <b>0</b> 对 / 0</div>
+        <div id="dictBanner"></div>
+        <div class="dict-tip">Tab 重听 · 回车核对 · 答错自动进入生词本 · 英美拼写视为等同</div>
+      </div></div>
+    </section>
+
+    <!-- 速查 -->
+    <section class="pane" id="pane-lookup">
+      <div class="stage-scroll"><div class="lookup-wrap">
+        <div class="lk-bar">
+          <input class="lk-input" id="lkQ" placeholder="搜单词 / 释义 / 近义词…" autocomplete="off" />
+        </div>
+        <div class="lk-chips" id="lkChips">
+          <button class="gtag on" data-tag="all">全部</button>
+          <button class="gtag amber" data-tag="high">高频</button>
+          <button class="gtag blue" data-tag="read">阅读</button>
+          <button class="gtag pink" data-tag="listen">听力</button>
+          <button class="gtag green" data-tag="write">写作</button>
+          <button class="gtag kraft" data-tag="trans">翻译</button>
+        </div>
+        <div class="lk-count" id="lkCount">共 0 词</div>
+        <div class="lk-list" id="lkList"></div>
+        <div class="lk-detail" id="lkDetail"></div>
+      </div></div>
+    </section>
+
+    <!-- 统计 -->
+    <section class="pane" id="pane-stats">
+      <div class="stage-scroll"><div class="stats">
+        <h2>学习统计</h2>
+        <div class="sub">全部指标由本机复习日志实时计算 · 数据不出本机</div>
+        <div class="stat-grid">
+          <div class="stat-card"><b id="stTotal">0</b><span>累计复习次数</span></div>
+          <div class="stat-card"><b id="stRate">0%</b><span>近 7 天正确率</span></div>
+          <div class="stat-card"><b id="stStreak">0 天</b><span>连续打卡</span></div>
+          <div class="stat-card"><b id="stMastered">0</b><span>已掌握词数</span></div>
+        </div>
+        <div class="sec-head">近 12 周复习热力图</div>
+        <div class="heat" id="heat"></div>
+        <div class="sec-head">分项掌握度（对齐分值权重）</div>
+        <div class="section-bars" id="barRows"></div>
+      </div></div>
+    </section>
+
+    <!-- 打卡与计划 -->
+    <section class="pane" id="pane-checkin">
+      <div class="stage-scroll"><div class="checkin-wrap">
+        <h2 style="font-size:20px;font-weight:700;letter-spacing:.1em;margin-bottom:4px">打卡与备考计划</h2>
+        <div class="sub" style="font-size:12px;color:var(--ink-3);margin-bottom:18px">每日完成复习即自动打卡 · 每完成一题点亮一格</div>
+        <div class="checkin-grid">
+          <div class="cal-card">
+            <h3 id="calTitle">本月打卡</h3>
+            <div class="cal-week"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+            <div class="cal-grid" id="calGrid"></div>
+            <div class="streak-line" id="streakLine">🔥 连续打卡 <b>0</b> 天</div>
+          </div>
+          <div class="plan-card">
+            <h3>备考计划（按考试日期生成）</h3>
+            <div id="planList"></div>
+          </div>
+        </div>
+      </div></div>
+    </section>
+
+    <!-- 数据管理 -->
+    <section class="pane" id="pane-manage">
+      <div class="stage-scroll"><div class="manage-wrap">
+        <div class="m-card">
+          <h3>数据备份</h3>
+          <p>所有学习数据仅保存在本机浏览器（localStorage）。换电脑前先导出 JSON，再到新设备导入即可无缝续学。</p>
+          <div class="m-row">
+            <button class="btn btn-primary" id="btnExport">⇩ 导出 JSON 备份</button>
+            <button class="btn btn-secondary" id="btnImport">⇧ 导入备份</button>
+            <input type="file" id="fileImport" accept="application/json" style="display:none" />
+          </div>
+        </div>
+        <div class="m-card">
+          <h3>生词本导出</h3>
+          <p id="starredTip">生词本当前为空。刷词点 ☆ 或听写答错会自动收集。</p>
+          <div class="m-row">
+            <button class="btn btn-primary" id="btnCsv">⇩ 导出生词本 CSV</button>
+          </div>
+        </div>
+        <div class="m-card">
+          <h3>学习设置</h3>
+          <p>按自己的节奏调整每日任务量与考试日期，保存后立即生效。</p>
+          <div class="m-field"><span>每日新词</span><input type="number" id="inpNew" min="1" max="80" /></div>
+          <div class="m-field"><span>每日目标（含复习）</span><input type="number" id="inpTarget" min="5" max="200" /></div>
+          <div class="m-field"><span>考试日期</span><input type="date" id="inpExam" /></div>
+        </div>
+        <div class="m-card">
+          <h3>重置数据</h3>
+          <p>清空本机全部学习记录（词库不受影响）。操作不可撤销，请先导出备份。</p>
+          <div class="m-row"><button class="btn btn-secondary" id="btnReset" style="color:#A8576F;border-color:rgba(224,128,143,.5)">⟲ 重置全部数据</button></div>
+        </div>
+      </div></div>
+    </section>
+
+    <!-- 抱星小熊 -->
+    <div class="buddy" id="buddy" title="学习伙伴 · 抱星小熊">
+      <svg viewBox="0 0 78 88" xmlns="http://www.w3.org/2000/svg">
+        <ellipse cx="39" cy="84" rx="22" ry="4.5" fill="rgba(92,68,40,.25)"/>
+        <ellipse cx="39" cy="55" rx="16.5" ry="17" fill="#C79E76"/>
+        <circle cx="26" cy="38" r="7.5" fill="#C79E76"/><circle cx="26" cy="38" r="3.4" fill="#E9D2B0"/>
+        <circle cx="52" cy="38" r="7.5" fill="#C79E76"/><circle cx="52" cy="38" r="3.4" fill="#E9D2B0"/>
+        <ellipse cx="39" cy="47" rx="17.5" ry="15.5" fill="#C79E76"/>
+        <ellipse cx="39" cy="51" rx="8.2" ry="5.8" fill="#E9D2B0"/>
+        <circle cx="33.5" cy="44" r="2.1" fill="#5A4030"/><circle cx="44.5" cy="44" r="2.1" fill="#5A4030"/>
+        <ellipse cx="39" cy="49.5" rx="2.9" ry="2.1" fill="#5A4030"/>
+        <path d="M35 54 q4 3.4 8 0" fill="none" stroke="#5A4030" stroke-width="1.6" stroke-linecap="round"/>
+        <circle cx="29" cy="49" r="2.6" fill="rgba(240,150,160,.45)"/><circle cx="49" cy="49" r="2.6" fill="rgba(240,150,160,.45)"/>
+        <path d="M62 27 l3 6 6.6 .9 -4.8 4.7 1.1 6.6 -5.9 -3.1 -5.9 3.1 1.1 -6.6 -4.8 -4.7 6.6 -.9 Z" fill="#F2C75E" stroke="#D9A93E" stroke-width="1.2"/>
+      </svg>
+    </div>
+
+    <!-- AI 讲解抽屉 -->
+    <aside class="drawer" id="drawer">
+      <div class="dw-head"><strong>✦ AI 讲解笔记</strong><span class="dw-badge"><i class="dot"></i>本地规则 · 不联网</span><button class="icon-btn" style="margin-left:4px;border:0;background:transparent" id="dwClose">✕</button></div>
+      <div class="dw-context" id="dwContext">选中一个词后，我会基于它的词条与例句讲解。</div>
+      <div class="dw-msg" id="dwMsg"></div>
+      <div class="chips" id="dwChips">
+        <span class="chip-q">怎么记这个词？</span>
+        <span class="chip-q">给我高频搭配</span>
+        <span class="chip-q">讲讲真题例句</span>
+      </div>
+      <div class="dw-input"><input id="dwInput" placeholder="问点什么…" /><button class="send" id="dwSend">↑</button></div>
+    </aside>
+
+    <div class="toast" id="toast"></div>
+  </main>
+</div>
+
+<script src="cloud.js"></script>
+<script src="https://unpkg.com/@dcloudio/uni-webview-js@1.5.2/uni.webview.1.5.2.js"></script>
+<script src="data/words.js"></script>
+<script src="js/scheduler.js"></script>
+<script src="js/dictation.js"></script>
+<script src="js/stats.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

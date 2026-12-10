@@ -1,0 +1,19 @@
+{
+  "name": "wordshore-api",
+  "version": "1.0.0",
+  "description": "词岸 CET-4 · Hono 云函数（天翼云函数计算）",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "WORDSHORE_STANDALONE=1 tsx src/index.ts",
+    "build": "tsc",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "hono": "^4.6.0"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  }
+}

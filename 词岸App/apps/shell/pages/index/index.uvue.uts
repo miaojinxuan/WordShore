@@ -1,0 +1,91 @@
+/**
+ * index.uvue.uts · 页面逻辑（UTS）
+ * （template 在 index.uvue，逻辑与模板分离便于评审）
+ */
+import { CloudAPI } from '../../utssdk/app-android/cloud.uts'
+
+export default {
+  data() {
+    return {
+      statusbarH: 0,
+      webViewSrc: '/hybrid/web/index.html',
+      cloudEnabled: false,
+      cloudMsg: '',
+      examDays: '63'
+    }
+  },
+  onLoad(query : Map<string, any> | null) {
+    const sys = uni.getWindowInfo()
+    this.statusbarH = sys.statusBarHeight
+    const demo = (query && query.get('demo')) || ''
+    if (demo === '1') {
+      this.webViewSrc += '?demo=1'
+    }
+    this.cloudEnabled = uni.getStorageSync('wordshore.cloud.enabled') === true
+    // 考试倒计时：从本地存储读，无则默认 2027-06-19
+    const exam = uni.getStorageSync('wordshore.exam.date') || '2027-06-19'
+    this.examDays = String(this.calcDays(exam))
+  },
+  methods: {
+    calcDays(dateStr : string) : number {
+      const target = new Date(dateStr).getTime()
+      const now = Date.now()
+      const d = Math.ceil((target - now) / 86400000)
+      return d > 0 ? d : 0
+    },
+    onWebViewMessage(ev : UniWebViewMessageEvent) {
+      let type = ''
+      let payload = ''
+      try {
+        const raw = ev.detail && ev.detail.data ? ev.detail.data : ev.data
+        const obj = (typeof raw === 'string') ? JSON.parse(raw) : (Array.isArray(raw) ? raw[0] : raw)
+        type = obj.type || ''
+        payload = obj.payload || ''
+      } catch (e) {
+        this.cloudMsg = '桥接消息解析失败'
+        return
+      }
+      switch (type) {
+        case 'backup.upload': this.doBackupUpload(String(payload)); break
+        case 'backup.download': this.doBackupDownload(); break
+        case 'ai.ask': this.doCloudAI(String(payload)); break
+        case 'ready': this.cloudMsg = 'H5 内核已就绪'; break
+        default: this.cloudMsg = '桥接消息：' + type
+      }
+    },
+    onWebViewError() {
+      this.cloudMsg = 'H5 内核加载失败（请确认 static/hybrid/web 已放置产物）'
+    },
+    doBackupUpload(json : string) {
+      CloudAPI.backupUpload(json, (ok : boolean, text : string) => {
+        this.cloudMsg = ok ? '云备份已上传 ✓' : ('云备份失败（本地数据未受影响）：' + text)
+        this.postToH5(ok ? 'backup.ok' : 'backup.fail', text)
+      })
+    },
+    doBackupDownload() {
+      CloudAPI.backupDownload((ok : boolean, text : string) => {
+        this.cloudMsg = ok ? '云端备份已拉取 ✓' : ('拉取失败：' + text)
+        this.postToH5(ok ? 'backup.data' : 'backup.fail', text)
+      })
+    },
+    doCloudAI(question : string) {
+      if (!this.cloudEnabled) {
+        this.postToH5('ai.local', '')
+        return
+      }
+      CloudAPI.aiAsk(question, (ok : boolean, text : string) => {
+        if (!ok) this.postToH5('ai.local', text)
+        else this.postToH5('ai.answer', text)
+      })
+    },
+    postToH5(type : string, payload : string) {
+      // uni-app x web-view 双向消息：经 evaluateScript 通知 H5 桥
+      uni.$emit('wordshore-post', { type, payload } as any)
+      this.webviewEval('window.__WORDSHORE__.onNativeMessage(' + JSON.stringify({ type, payload }) + ')')
+    },
+    webviewEval(js : string) {
+      // 由 uni_modules 或插件通道执行；骨架期以占位实现，编译期用官方 API 替换
+      // 详见 docs/bridge-protocol.md
+    }
+  }
+}

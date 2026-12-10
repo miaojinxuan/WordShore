@@ -1,0 +1,150 @@
+/* 词岸 uni-app x 壳 · 全局样式（手账风原生界面）
+   原生端不支持的视觉（撕边/胶带/纸纹）在 web-view 内核中呈现；
+   原生壳使用同色系的简化纸质观感。 */
+.page {
+  background-color: #E7D8BE;
+  flex: 1;
+}
+.topbar {
+  flex-direction: row;
+  align-items: center;
+  background-color: #E8CFA6;
+  padding-left: 16px;
+  padding-right: 16px;
+  padding-bottom: 10px;
+  border-bottom-width: 2px;
+  border-bottom-color: #C9AA79;
+  border-bottom-style: dashed;
+}
+.logo {
+  width: 34px;
+  height: 34px;
+  border-radius: 17px;
+  background-color: #E8A0B4;
+  color: #FFFFFF;
+  font-size: 18px;
+  text-align: center;
+  line-height: 34px;
+  font-weight: bold;
+}
+.title {
+  margin-left: 10px;
+  font-size: 17px;
+  color: #5C4326;
+  font-weight: bold;
+}
+.pill {
+  margin-left: 8px;
+  font-size: 10px;
+  color: #58748A;
+  background-color: #E8EFF5;
+  border-radius: 8px;
+  padding: 2px 8px;
+}
+.flex1 { flex: 1; }
+.hint {
+  font-size: 11px;
+  color: #8A6E4E;
+}
+.webshell {
+  flex: 1;
+}
+.webview {
+  flex: 1;
+}
+.debugbar {
+  background-color: #FDF9EE;
+  border-top-width: 1px;
+  border-top-color: rgba(140,110,70,0.3);
+  padding: 6px 12px;
+}
+.debugtxt {
+  font-size: 11px;
+  color: #8A6E4E;
+}
+/* ===== 设置页 ===== */
+.card {
+  margin: 12px;
+  background-color: #FDF9EE;
+  border-width: 1px;
+  border-color: #C9AA79;
+  border-radius: 12px;
+  padding: 16px;
+}
+.card-title {
+  font-size: 15px;
+  font-weight: bold;
+  color: #5C4326;
+  margin-bottom: 4px;
+}
+.card-desc {
+  font-size: 11px;
+  color: #8A6E4E;
+  line-height: 18px;
+  margin-bottom: 10px;
+}
+.row {
+  flex-direction: row;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom-width: 1px;
+  border-bottom-color: rgba(140,110,70,0.2);
+  border-bottom-style: dashed;
+}
+.row-label {
+  font-size: 13px;
+  color: #6B4E33;
+  width: 100px;
+}
+.row-input {
+  flex: 1;
+  font-size: 12px;
+  color: #6B4E33;
+  background-color: #FEF9EC;
+  border-radius: 8px;
+  padding: 8px 10px;
+  border-width: 1px;
+  border-color: rgba(140,110,70,0.4);
+}
+.rowbtns {
+  flex-direction: row;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.btn {
+  background-color: #FDF9EE;
+  border-width: 1.5px;
+  border-style: dashed;
+  border-color: rgba(140,110,70,0.4);
+  border-radius: 20px;
+  padding: 8px 18px;
+  margin-right: 10px;
+  margin-bottom: 10px;
+}
+.btn.primary {
+  background-color: #E8A0B4;
+  border-color: #E8A0B4;
+}
+.btntxt {
+  color: #FFFFFF;
+  font-size: 13px;
+  font-weight: bold;
+}
+.btntxt2 {
+  color: #8A6E4E;
+  font-size: 13px;
+}
+.result {
+  font-size: 11px;
+  color: #4F7A3F;
+  margin-top: 6px;
+}
+.foot {
+  margin-top: 20px;
+  align-items: center;
+}
+.foot-txt {
+  font-size: 10px;
+  color: #A98F6F;
+  margin-bottom: 4px;
+}

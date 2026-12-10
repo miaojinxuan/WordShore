@@ -1,0 +1,30 @@
+<template>
+  <view class="page">
+    <!-- 顶栏：手账风原生头部（状态栏适配） -->
+    <view class="topbar" :style="{ paddingTop: statusbarH + 'px' }">
+      <text class="logo">词</text>
+      <text class="title">词岸 · CET-4</text>
+      <text class="pill" v-if="cloudEnabled">☁ 云增强</text>
+      <view class="flex1"></view>
+      <text class="hint">距考试 {{ examDays }} 天</text>
+    </view>
+
+    <!-- 主体：web-view 承载 H5 内核（UI 100% 保留） -->
+    <view class="webshell">
+      <web-view
+        id="hybridWeb"
+        class="webview"
+        :src="webViewSrc"
+        @message="onWebViewMessage"
+        @error="onWebViewError">
+      </web-view>
+    </view>
+
+    <!-- 调试脚注：桥接消息回显（提交前移除） -->
+    <view class="debugbar" v-if="cloudMsg !== ''">
+      <text class="debugtxt">{{ cloudMsg }}</text>
+    </view>
+  </view>
+</template>
+
+<script lang="uts" src="./index.uvue.uts"></script>

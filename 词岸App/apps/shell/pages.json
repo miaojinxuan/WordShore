@@ -1,0 +1,4 @@
+// 词岸 uni-app x 壳 · 页面路由
+export default {
+  data: { __type: 'page' }
+}

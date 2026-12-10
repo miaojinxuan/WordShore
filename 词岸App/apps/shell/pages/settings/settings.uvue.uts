@@ -1,0 +1,58 @@
+/**
+ * settings.uvue.uts · 设置页逻辑（UTS）
+ */
+import { CloudAPI } from '../../utssdk/app-android/cloud.uts'
+
+export default {
+  data() {
+    return {
+      cloudEnabled: false,
+      cloudUrl: '',
+      lastResult: '',
+      examDate: '2027-06-19'
+    }
+  },
+  onLoad() {
+    this.cloudEnabled = uni.getStorageSync('wordshore.cloud.enabled') === true
+    this.cloudUrl = String(uni.getStorageSync('wordshore.cloud.baseurl') || '')
+    this.examDate = String(uni.getStorageSync('wordshore.exam.date') || '2027-06-19')
+  },
+  methods: {
+    toggleCloud(e : UniSwitchChangeEvent) {
+      this.cloudEnabled = e.detail.value
+      uni.setStorageSync('wordshore.cloud.enabled', this.cloudEnabled)
+      uni.$emit('wordshore-cloud-changed', this.cloudEnabled)   // 通知主页面
+    },
+    saveConfig() {
+      uni.setStorageSync('wordshore.cloud.baseurl', this.cloudUrl)
+      // 连通测试：直接调 AI 端点的 health 路由
+      const saved = this.cloudUrl
+      uni.request({
+        url: saved + '/api/health',
+        success: (res) => {
+          if (res.statusCode === 200) {
+            this.lastResult = '连通正常 ✓（HTTP 200）'
+          } else {
+            this.lastResult = '云端可达但返回 ' + res.statusCode + '，请核对部署'
+          }
+        },
+        fail: (err) => {
+          this.lastResult = '连不通：' + err.errMsg + '（不影响本地功能）'
+        }
+      } as any)
+    },
+    saveExam() {
+      uni.setStorageSync('wordshore.exam.date', this.examDate)
+      uni.$emit('wordshore-exam-changed', this.examDate)
+      this.lastResult = '考试日期已保存：' + this.examDate
+    },
+    backupNow() {
+      uni.$emit('wordshore-backup-request', {})   // 主页面监听后从 H5 桥取数据上传
+      this.lastResult = '已发起备份（数据经 H5 内核导出后上传）…'
+    },
+    restoreNow() {
+      uni.$emit('wordshore-restore-request', {})
+      this.lastResult = '已发起云端恢复…'
+    }
+  }
+}

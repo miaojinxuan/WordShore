@@ -1,0 +1,22 @@
+﻿# 临时目录（AI 工作区，不入库）
+.temp/
+
+# 依赖
+node_modules/
+
+# 构建产物
+dist/
+build/
+unpackage/
+
+# Electron 打包输出
+desktop/release/
+
+# 日志与系统文件
+*.log
+Thumbs.db
+.DS_Store
+
+# 编辑器
+.vscode/
+.idea/

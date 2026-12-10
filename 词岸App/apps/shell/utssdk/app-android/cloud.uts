@@ -1,0 +1,73 @@
+/**
+ * cloud.uts · UTS 网络层（app-android 平台实现）
+ * 职责：封装对天翼云函数计算 Hono 网关的三个请求
+ *   backupUpload / backupDownload / aiAsk
+ * 所有请求失败时回调 ok=false —— 由调用方降级，绝不让云故障影响本地功能。
+ *
+ * 注意：UTS 网络请求用 uni.request 即可跨端，无需平台分支；
+ * 这里拆成 app-android 目录是预留原生 HTTP 客户端替换位。
+ */
+export class CloudAPI {
+  static baseUrl : string = ''   // 部署后由设置页写入 storage，运行时读取
+
+  static loadConfig() : boolean {
+    const u = uni.getStorageSync('wordshore.cloud.baseurl')
+    if (u != null && String(u).length > 0) {
+      this.baseUrl = String(u)
+      return true
+    }
+    return false
+  }
+
+  /** 云备份上传：PUT /api/backup 带 JSON body */
+  static backupUpload(json : string, cb : (ok : boolean, text : string) => void) {
+    if (!this.loadConfig()) { cb(false, '未配置云端地址'); return }
+    uni.request({
+      url: this.baseUrl + '/api/backup',
+      method: 'PUT',
+      data: json,
+      header: { 'content-type': 'application/json' },
+      success: (res) => {
+        cb(res.statusCode >= 200 && res.statusCode < 300, String(res.data))
+      },
+      fail: (err) => { cb(false, err.errMsg) }
+    } as any)
+  }
+
+  /** 云备份下载：GET /api/backup */
+  static backupDownload(cb : (ok : boolean, text : string) => void) {
+    if (!this.loadConfig()) { cb(false, '未配置云端地址'); return }
+    uni.request({
+      url: this.baseUrl + '/api/backup',
+      method: 'GET',
+      success: (res) => {
+        const ok = res.statusCode >= 200 && res.statusCode < 300
+        cb(ok, typeof res.data === 'string' ? res.data as string : JSON.stringify(res.data))
+      },
+      fail: (err) => { cb(false, err.errMsg) }
+    } as any)
+  }
+
+  /** 云端 AI 讲解：POST /api/ai {q, word} */
+  static aiAsk(question : string, cb : (ok : boolean, text : string) => void) {
+    if (!this.loadConfig()) { cb(false, '未配置云端地址'); return }
+    uni.request({
+      url: this.baseUrl + '/api/ai',
+      method: 'POST',
+      data: { q: question },
+      header: { 'content-type': 'application/json' },
+      success: (res) => {
+        const ok = res.statusCode >= 200 && res.statusCode < 300
+        let text = ''
+        try {
+          const obj = JSON.parse(typeof res.data === 'string' ? (res.data as string) : JSON.stringify(res.data))
+          text = obj.answer || JSON.stringify(obj)
+        } catch (e) {
+          text = String(res.data)
+        }
+        cb(ok, text)
+      },
+      fail: (err) => { cb(false, err.errMsg) }
+    } as any)
+  }
+}
