@@ -5,6 +5,7 @@
  */
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
+import { createHmac } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 
@@ -19,9 +20,13 @@ function storageConfigured(): boolean {
   return LOCAL_DIR.length > 0
 }
 
-/** clientId 只允许安全字符，避免路径穿越，并把不同安装隔离到不同文件。 */
-function backupKey(clientId: string): string | null {
-  return /^[A-Za-z0-9._-]{8,80}$/.test(clientId) ? `backup-${clientId}.json` : null
+/** 存储键 = HMAC(服务端口令, clientId)。
+ *  clientId 仍先做安全字符校验；但最终落盘文件名由口令派生：
+ *  只有同时学握口令与对方安装标识才能读到对方备份，仅知 clientId 无法越权。 */
+function backupKey(clientId: string, token: string): string | null {
+  if (!/^[A-Za-z0-9._-]{8,80}$/.test(clientId) || !token) return null
+  const digest = createHmac('sha256', token).update(clientId).digest('hex').slice(0, 24)
+  return `backup-${digest}.json`
 }
 
 async function putBackup(key: string, content: string): Promise<void> {
@@ -56,7 +61,7 @@ backupRoute
     onError: (c) => c.json({ ok: false, error: 'backup too large (max 2MB)' }, 413)
   }), async (c) => {
     if (!storageConfigured()) return c.json({ ok: false, error: 'backup storage not configured' }, 503)
-    const key = backupKey(c.req.header('x-wordshore-client') || '')
+    const key = backupKey(c.req.header('x-wordshore-client') || '', c.req.header('x-wordshore-token') || '')
     if (!key) return c.json({ ok: false, error: 'missing or invalid x-wordshore-client' }, 400)
 
     const body = await c.req.text()
@@ -77,7 +82,7 @@ backupRoute
   })
   .get('/', async (c) => {
     if (!storageConfigured()) return c.json({ ok: false, error: 'backup storage not configured' }, 503)
-    const key = backupKey(c.req.header('x-wordshore-client') || '')
+    const key = backupKey(c.req.header('x-wordshore-client') || '', c.req.header('x-wordshore-token') || '')
     if (!key) return c.json({ ok: false, error: 'missing or invalid x-wordshore-client' }, 400)
     const data = await getBackup(key)
     if (!data) return c.json({ ok: false, error: 'no backup yet' }, 404)

@@ -7,6 +7,12 @@
  *   困难（q=3）使用更保守的第2次 3 天、此后 ×1.2，避免间隔虚高
  *   未通过（再学）：reps 归零、标记 learning、10 分钟后可重新入队
  * ============================================================ */
+
+/** 公共日期键：YYYY-MM-DD。app.js / stats.js 复用这一份实现，避免多份不一致。 */
+function fmtDayKey(d) {
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
 const SM2 = (() => {
 
   /** 对单词状态施加一次评分；now 可注入，保证日志、打卡、调度使用同一时刻 */
@@ -22,13 +28,13 @@ const SM2 = (() => {
       st.due = now + 10 * 60 * 1000;
       st.lapses = (st.lapses || 0) + 1;
     } else {
-      const previousInterval = st.interval || 0;
+      const previousInterval = Math.max(1, st.interval || 0);   // 防御异常导入值；正常路径此处 ≥ 3
       st.reps = (st.reps || 0) + 1;
       st.learning = false;
       if (st.reps === 1) st.interval = 1;
       else if (st.reps === 2) st.interval = q === 3 ? 3 : 6;
-      else if (q === 3) st.interval = Math.max(1, Math.round(previousInterval * 1.2 * 10) / 10);
-      else st.interval = Math.max(1, Math.round(previousInterval * st.ef * 10) / 10);
+      else if (q === 3) st.interval = Math.round(previousInterval * 1.2 * 10) / 10;
+      else st.interval = Math.round(previousInterval * st.ef * 10) / 10;
       st.due = now + st.interval * 864e5;
     }
     st.last = now;
@@ -47,10 +53,10 @@ const SM2 = (() => {
   /** 单词掌握度 0~1（用于看板分项聚合） */
   function mastery(st) { return st ? Math.min(1, st.interval / 21) : 0; }
 
-  /** 到期判断；learning 状态在 10 分钟等待期内不会到期 */
+  /** 到期判断：due ≤ now 即到期（learning 等待期内 due 在未来，天然不满足） */
   function due(st, now) {
     now = typeof now === 'number' ? now : Date.now();
-    return !!st && st.due <= now && !(st.learning && st.due > now);
+    return !!st && st.due <= now;
   }
 
   return { schedule, fresh, mastered, mastery, due };
@@ -77,7 +83,9 @@ function buildQueue(words, S, deckFilter, now) {
   })).sort((a, b) => S.words[a.w].due - S.words[b.w].due);
 
   const configuredDailyNew = typeof S.dailyNew === 'number' ? S.dailyNew : 12;
-  const newLeft = Math.max(0, configuredDailyNew - (S.newToday ? S.newToday.n : 0));
+  const dk = fmtDayKey(new Date(now));
+  const usedToday = S.newToday && S.newToday.date === dk ? Math.max(0, Number(S.newToday.n) || 0) : 0;
+  const newLeft = Math.max(0, configuredDailyNew - usedToday);
   const fresh = unique(pool.filter(e => !S.words[e.w])).slice(0, newLeft);
 
   return { due, fresh, queue: due.concat(fresh) };

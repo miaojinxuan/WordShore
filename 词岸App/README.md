@@ -13,16 +13,18 @@
 │   ├── pages/index/           # 主页：web-view 承载 H5 内核 + 桥接
 │   ├── pages/settings/        # 设置页：云增强开关/端点/备份恢复/考试日期
 │   ├── utssdk/app-android/    # UTS 网络层 CloudAPI
+│   ├── tools/import-words.cjs # 词库导入脚本（开放词库 → words.js，含来源哈希校验，可复现）
 │   └── static/hybrid/web/     # ← H5 内核产物放置处（见下）
 ├── services/api/              # Hono 云函数（部署到天翼云函数计算）
 │   ├── src/app.ts             # 路由（health/backup/ai）+ token 鉴权中间件
 │   ├── src/index.ts           # 平台入口适配层（天翼云 HTTP 事件 → Request 归一）
 │   ├── src/backup/store.ts    # 按安装隔离的备份存储（standalone 本地文件；生产持久存储）
 │   ├── src/routes/ai.ts       # AI 讲解代理（key 只存云端，失败 503 → App 降级本地）
-│   ├── public/cloud.js        # H5 侧云桥适配层（8 秒超时必降级）
+│   ├── public/cloud.js        # H5 侧云桥适配层（备份 14s / AI 22s 分级超时，必降级）
 │   ├── DEPLOY.md              # 部署手册（先看这个）
 │   └── OOS-ADAPTER.md         # 对象存储适配说明
 ├── docs/bridge-protocol.md    # web-view 双向桥接协议
+├── NOTICE.md                  # 第三方素材、许可与数据边界说明（词库来源/哈希/真题边界）
 └── README.md                  # 本文件
 ```
 

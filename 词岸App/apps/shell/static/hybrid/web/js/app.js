@@ -9,7 +9,7 @@
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const dayKey = (d = new Date()) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const dayKey = (d = new Date()) => fmtDayKey(d);   // 与 scheduler/stats 共用同一份实现
 
 /* ================= 状态 ================= */
 const LSKEY = 'wordshore.cet4.v1';
@@ -21,6 +21,7 @@ const DEFAULTS = {
   marks: {},          // 日期 -> 当日复习次数（打卡）
   starred: [],        // 生词本
   newToday: { date: '', n: 0 },
+  dict: { date: '', list: [], i: 0, ok: 0, all: 0 },   // 听写会话：当日队列词序、进度与本轮对错数
   savedAt: 0        // 最近一次本机保存时间，用于云备份冲突提示
 };
 let S = load();
@@ -28,6 +29,16 @@ let DEMO = false;   // 演示模式：不写入 localStorage
 
 function isPlainObject(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
 function validBackup(o) { return isPlainObject(o) && isPlainObject(o.words) && Array.isArray(o.log); }
+function normalizeDictSession(v) {
+  if (!isPlainObject(v)) return { date: '', list: [], i: 0, ok: 0, all: 0 };
+  return {
+    date: String(v.date || ''),
+    list: Array.isArray(v.list) ? v.list.map(String) : [],
+    i: Number(v.i) || 0,
+    ok: Number(v.ok) || 0,
+    all: Number(v.all) || 0
+  };
+}
 function normalizeState(o) {
   const s = Object.assign({}, DEFAULTS, o || {});
   s.words = isPlainObject(s.words) ? s.words : {};
@@ -35,6 +46,7 @@ function normalizeState(o) {
   s.marks = isPlainObject(s.marks) ? s.marks : {};
   s.starred = Array.isArray(s.starred) ? s.starred : [];
   s.newToday = isPlainObject(s.newToday) ? s.newToday : { date: '', n: 0 };
+  s.dict = normalizeDictSession(s.dict);
   return s;
 }
 function load() {
@@ -82,7 +94,7 @@ function setView(v) {
   $('#crumbs').innerHTML = '<b>' + (names[v] || '') + '</b> <span>· ' + deckName() + '</span>';
   if (v === 'stats') renderStats();
   if (v === 'checkin') renderCheckin();
-  if (v === 'dictation') resetDictation();
+  if (v === 'dictation') resumeDictation();
   if (v === 'manage') syncCloudUI();
 }
 function deckName() { return S.deck === 'all' ? '全部词库' : (TAGCN[S.deck] || '') + '词书'; }
@@ -105,24 +117,82 @@ function ensureStateNewToday(state, now) {
   return dk;
 }
 function ensureNewToday(now) { return ensureStateNewToday(S, now); }
-function todayDone(now) { return S.marks[dayKey(new Date(typeof now === 'number' ? now : Date.now()))] || 0; }
+/** 今日复习次数：与进度条同源，由今日日志直接计算（不含等待期内重测）；跨零点、导入备份时与分段口径保持一致。 */
+function todayDone(now) {
+  const t = typeof now === 'number' ? now : Date.now();
+  const start = new Date(t); start.setHours(0, 0, 0, 0);
+  return (S.log || []).filter(l => l.ts >= start.getTime() && !l.re).length;
+}
 
-/** 刷词与听写共用的唯一评分管线：同一 ts 同时用于调度、日志与打卡。 */
+/** 刷词与听写共用的唯一评分管线：同一 ts 同时用于调度、日志与打卡。
+ *  等待期内的“再学重测”记 re:1，不重复计入打卡，避免一次遗忘被算成两次复习。 */
 function applyReview(state, e, q, view, now) {
   const ts = typeof now === 'number' ? now : Date.now();
   const dk = ensureStateNewToday(state, ts);
-  const isNew = !state.words[e.w];
-  const st = SM2.schedule(state.words[e.w] || SM2.fresh(ts), q, ts);
+  const prev = state.words[e.w];
+  const isNew = !prev;
+  const retest = !!prev && prev.learning === true && prev.due > ts;
+  const st = SM2.schedule(prev || SM2.fresh(ts), q, ts);
   state.words[e.w] = st;
   if (isNew) state.newToday.n++;
-  state.log.push({ w: e.w, ts, q, view });
-  state.marks[dk] = (state.marks[dk] || 0) + 1;
-  return { st, isNew, ts, day: dk };
+  state.log.push(retest ? { w: e.w, ts, q, view, re: 1 } : { w: e.w, ts, q, view });
+  if (!retest) state.marks[dk] = (state.marks[dk] || 0) + 1;
+  return { st, isNew, ts, day: dk, retest };
 }
 function recordReview(e, q, view, now) {
   const result = applyReview(S, e, q, view, now);
   save();
   return result;
+}
+
+/* ================= 完整撤销（评分前快照，栈上限 20） ================= */
+const UNDO_MAX = 20;
+const undoStack = [];
+
+/** 评分前完整快照：单词状态、日志、打卡、新词计数、生词本、听写会话与两条队列位置。 */
+function reviewSnapshot() {
+  return {
+    words: JSON.parse(JSON.stringify(S.words)),
+    log: JSON.parse(JSON.stringify(S.log)),
+    marks: JSON.parse(JSON.stringify(S.marks)),
+    newToday: JSON.parse(JSON.stringify(S.newToday)),
+    starred: S.starred.slice(),
+    dict: JSON.parse(JSON.stringify(normalizeDictSession(S.dict))),
+    study: { queue: Q.slice(), qi, kinds: Array.from(qKind) },
+    dictation: { queue: DQ.slice(), di, ok: dictOk, all: dictAll }
+  };
+}
+function pushUndoSnap(snap) {
+  undoStack.push(snap);
+  if (undoStack.length > UNDO_MAX) undoStack.shift();   // 超出 20 步丢弃最旧
+}
+function pushUndo() { pushUndoSnap(reviewSnapshot()); }
+
+/** 把快照写回全局状态（不渲染、不落盘）；撤销与自检共用同一条回滚路径。 */
+function applyUndoSnapshot(snap) {
+  S.words = snap.words; S.log = snap.log; S.marks = snap.marks;
+  S.newToday = snap.newToday; S.starred = snap.starred; S.dict = snap.dict;
+  Q = snap.study.queue; qi = snap.study.qi; qKind = new Map(snap.study.kinds);
+  DQ = snap.dictation.queue; di = snap.dictation.di; dictOk = snap.dictation.ok; dictAll = snap.dictation.all;
+}
+
+/** 真正的撤销：回滚评分的全部副作用并保存；Z 键与底部「撤销评分」按钮都走这里。 */
+function undoLastReview() {
+  if (!undoStack.length) { toast('没有可撤销的评分'); return false; }
+  applyUndoSnapshot(undoStack.pop());
+  save();
+  renderStudy(); renderDictation(); renderSidebar(); renderProgress();
+  toast('已撤销上一次评分' + (undoStack.length ? ' · 还可撤销 ' + undoStack.length + ' 次' : ''));
+  return true;
+}
+
+/** 先转义 HTML，再按完整词形与词边界高亮，兼容连字符和多词词条。 */
+function highlightExample(text, word) {
+  const safeText = esc(text);
+  const safeWord = esc(String(word == null ? '' : word).trim());
+  if (!safeWord) return safeText;
+  const pattern = safeWord.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return safeText.replace(new RegExp('\\b(' + pattern + ')\\b', 'i'), '<mark class="key">$1</mark>');
 }
 
 function renderStudy() {
@@ -144,9 +214,8 @@ function renderStudy() {
   $('#wordPos').textContent = e.pos;
   $('#wordZh').textContent = e.zh;
   $('#wordSub').textContent = e.syn ? '同义 ' + e.syn : '';
-  // 例句：高亮目标词（含常见变形首段）
-  const rx = new RegExp('(' + e.w.slice(0, Math.max(4, Math.ceil(e.w.length * 0.6))) + '[a-z]*)', 'i');
-  $('#exEn').innerHTML = esc(e.ex).replace(rx, '<mark class="key">$1</mark>');
+  // 例句：HTML 转义后按完整词形高亮，避免截断前缀误伤其他单词
+  $('#exEn').innerHTML = highlightExample(e.ex, e.w);
   $('#exZh').textContent = e.exZh;
   $('#exSrc').textContent = '来源：' + e.src + ' · ' + e.tag.map(t => TAGCN[t]).join(' / ');
   $('#btnStar').textContent = S.starred.includes(e.w) ? '★' : '☆';
@@ -164,6 +233,7 @@ function flipCard() {
 function rateStudy(q, view) {
   view = view || 'study';
   const e = Q[qi]; if (!e) return;
+  pushUndo();                       // 评分前完整快照，Z 键可回退
   const result = recordReview(e, q, view);
   const st = result.st;
   if (q === 2) {           // 再学：只保留一份，移到队尾本轮重学
@@ -227,13 +297,15 @@ function renderSidebar() {
 function renderProgress() {
   const now = new Date();
   const start = new Date(now).setHours(0, 0, 0, 0);
-  const lq = S.log.filter(l => l.ts >= start);
+  const lq = S.log.filter(l => l.ts >= start && !l.re);   // 与顶部数字同源：今日日志、不含等待期重测
   const c2 = lq.filter(l => l.q === 2).length, c3 = lq.filter(l => l.q === 3).length, c4 = lq.filter(l => l.q >= 4).length;
-  const tot = Math.max(1, S.dailyTarget);
-  $('#segLow').style.width = Math.min(100, c2 / tot * 100) + '%';
-  $('#segMid').style.width = Math.min(100, c3 / tot * 100) + '%';
-  $('#segHigh').style.width = Math.min(100, c4 / tot * 100) + '%';
-  $('#progNum').textContent = todayDone(now.getTime()) + '/' + S.dailyTarget;
+  const done = lq.length;
+  // 三段按同一分母归一：未超目标按目标铺、超出目标按实际总量铺，总宽度恒 ≤ 100%，视觉与数字一致
+  const denom = Math.max(1, S.dailyTarget, done);
+  $('#segLow').style.width = (c2 / denom * 100) + '%';
+  $('#segMid').style.width = (c3 / denom * 100) + '%';
+  $('#segHigh').style.width = (c4 / denom * 100) + '%';
+  $('#progNum').textContent = done + '/' + S.dailyTarget;
   // 标签行：当前词的题型标签
   const e = Q[qi];
   $('#tagRow').innerHTML = e ? e.tag.map(t => '<span class="gtag ' + ({ high: 'amber', read: 'blue', listen: 'pink', write: 'green', trans: 'kraft' }[t] || '') + '">' + TAGCN[t] + (t === 'high' ? '' : '') + '</span>').join('') + '<span class="gtag">' + esc(e.src) + '</span>' : '';
@@ -241,22 +313,55 @@ function renderProgress() {
 
 /* ================= 听写 ================= */
 let DQ = [], di = 0, dictOk = 0, dictAll = 0;
-function resetDictation() {
+
+/** 判断一份会话记录能否续用：当日、未完成、且每个词都在当前词库里。 */
+function resumeDictationFrom(d, hasWord) {
+  if (!isPlainObject(d) || !Array.isArray(d.list) || d.list.length === 0) return null;
+  const i = Number(d.i) || 0;
+  if (i >= d.list.length) return null;
+  if (d.list.some(w => typeof w !== 'string' || !hasWord(w))) return null;
+  return { list: d.list, i, ok: Number(d.ok) || 0, all: Number(d.all) || 0 };
+}
+/** 生成新一轮听写队列，并把会话写入 S 持久化（随 JSON / 云备份一起迁移）。 */
+function startDictation() {
   DQ = buildDictationQueue(WORDS, S, deckFilter);
-  di = 0;
+  di = 0; dictOk = 0; dictAll = 0;
+  S.dict = { date: dayKey(), list: DQ.map(e => e.w), i: 0, ok: 0, all: 0 };
+  if (S.dict.list.length) save();
   renderDictation();
+}
+/** 进入听写页优先续用当日会话（含刚做完的收尾展示），切页/刷新不再丢进度。 */
+function resumeDictation() {
+  const d = S.dict;
+  if (d && d.date === dayKey() && Array.isArray(d.list) && d.list.length
+      && d.list.every(w => typeof w === 'string' && entryOf(w))) {
+    DQ = d.list.map(w => entryOf(w));
+    di = Math.min(Number(d.i) || 0, DQ.length);
+    dictOk = Number(d.ok) || 0; dictAll = Number(d.all) || 0;
+    renderDictation();
+  } else {
+    startDictation();
+  }
 }
 function renderDictation() {
   const e = DQ[di];
   const banner = $('#dictBanner');
-  if (!e) { banner.innerHTML = '<div class="dict-banner ok">今日听写材料已用完 ♡<br>先去刷词或到「数据管理」调高每日量</div>'; $('#dictInput').value = ''; return; }
+  $('#dictSession').innerHTML = '本次听写 <b>' + dictOk + '</b> 对 / ' + dictAll;
+  if (!e) {
+    banner.innerHTML = '<div class="dict-banner ok">今日听写材料已用完 ♡<br>本轮 <b>' + dictOk + '</b> 对 / ' + dictAll + '，先去刷词或稍后再来</div>'
+      + '<button class="btn btn-primary btn-block" id="btnDictRestart" style="margin-top:12px">重新听写一轮</button>';
+    $('#dictInput').value = '';
+    const btn = $('#btnDictRestart');
+    if (btn) btn.onclick = () => { startDictation(); toast('已重新生成本轮听写队列'); };
+    return;
+  }
   $('#dictInput').value = '';
   banner.innerHTML = '';
-  $('#dictSession').innerHTML = '本次听写 <b>' + dictOk + '</b> 对 / ' + dictAll;
 }
 function dictNext() { di++; }
 function dictCheck() {
   const e = DQ[di]; if (!e) return;
+  pushUndo();                       // 听写核对前同样快照，撤销与刷词共用一条栈
   const r = DICTATION.judge($('#dictInput').value, e.w);
   dictAll++;
   let q;
@@ -268,10 +373,12 @@ function dictCheck() {
     if (!S.starred.includes(e.w)) S.starred.push(e.w);
     $('#dictBanner').innerHTML = '<div class="dict-banner no">✗ 正确拼写：<b>' + esc(e.w) + '</b> ' + esc(e.ipa) + '<br>已自动收进生词本，本轮稍后再学一次</div>';
   }
-  // 与刷词共用评分管线；听写队列只含已学词，不消耗新词额度
-  recordReview(e, q, 'dictation');
   if (q === 2 && !DQ.slice(di + 1).some(x => x.w === e.w)) DQ.push(e);   // 答错稍后重测，只保留一份
-  dictNext(); renderDictation(); renderSidebar();
+  dictNext();
+  // 会话进度先写进 S，再走统一评分管线；recordReview 内部的 save() 会一并持久化
+  S.dict = { date: dayKey(), list: DQ.map(x => x.w), i: Math.min(di, DQ.length), ok: dictOk, all: dictAll };
+  recordReview(e, q, 'dictation');
+  renderDictation(); renderSidebar();
 }
 function dictHint() {
   const e = DQ[di]; if (!e) return;
@@ -281,6 +388,11 @@ function dictHint() {
 
 /* ================= 速查 ================= */
 let lkTag = 'all';
+function lookupOverflowText(total, limit) {
+  const max = typeof limit === 'number' ? limit : 60;
+  const rest = Math.max(0, total - max);
+  return rest ? '仅显示前 ' + max + ' 条，还有 ' + rest + ' 条，请细化关键词' : '';
+}
 function renderLookup() {
   const q = ($('#lkQ').value || '').trim().toLowerCase();
   const res = WORDS.filter(e =>
@@ -288,12 +400,16 @@ function renderLookup() {
     (!q || e.w.toLowerCase().includes(q) || e.zh.includes(q) || (e.syn || '').toLowerCase().includes(q))
   );
   $('#lkCount').textContent = '共 ' + res.length + ' 词' + (q ? ' · 命中「' + esc(q) + '」' : '');
-  $('#lkList').innerHTML = res.slice(0, 60).map(e =>
+  const rows = res.slice(0, 60).map(e =>
     '<div class="lk-row" data-w="' + esc(e.w) + '">' +
     '<span class="w">' + esc(e.w) + (S.starred.includes(e.w) ? ' <span class="star">★</span>' : '') + '</span>' +
     '<span class="m">' + esc(e.pos) + ' ' + esc(e.zh) + '</span>' +
     '<span class="t">' + e.tag.map(t => '<span class="gtag ' + ({ high: 'amber', read: 'blue', listen: 'pink', write: 'green', trans: 'kraft' }[t] || '') + '">' + TAGCN[t] + '</span>').join('') + '</span></div>'
-  ).join('') || '<div class="q-empty">没有找到「' + esc(q) + '」<br>换个关键词试试</div>';
+  ).join('');
+  const overflow = lookupOverflowText(res.length, 60);
+  $('#lkList').innerHTML = rows
+    ? rows + (overflow ? '<div class="lk-more">' + esc(overflow) + '</div>' : '')
+    : '<div class="q-empty">没有找到「' + esc(q) + '」<br>换个关键词试试</div>';
   $$('#lkList .lk-row').forEach(r => r.onclick = () => showDetail(r.dataset.w));
 }
 let lkCur = null;
@@ -339,11 +455,12 @@ function renderStats() {
   $('#stRate').textContent = st.correctRate + '%';
   $('#stStreak').textContent = st.streak + ' 天';
   $('#stMastered').textContent = st.mastered;
+  $('#masteryHead').textContent = '分项掌握度 · CET-4 加权 ' + st.weightedMastery + '%';
   const max = Math.max(1, ...st.cells);
   $('#heat').innerHTML = st.cells.map(n => '<i class="' + (n ? 'l' + Math.min(4, Math.ceil(n / (max / 4))) : '') + '" title="' + n + ' 次"></i>').join('');
   const colors = { listen: '#7FA3BA', read: '#7CA56C', write: '#E5A45F', trans: '#E8A0B4' };
   $('#barRows').innerHTML = ['listen', 'read', 'write', 'trans'].map(t =>
-    '<div class="bar-row"><span><span class="gtag ' + ({ listen: 'blue', read: 'green', write: 'amber', trans: 'pink' }[t]) + '">' + TAGCN[t] + ' ' + (t === 'listen' || t === 'read' ? '35%' : '15%') + '</span></span>' +
+    '<div class="bar-row"><span><span class="gtag ' + ({ listen: 'blue', read: 'green', write: 'amber', trans: 'pink' }[t]) + '">' + TAGCN[t] + ' ' + Math.round(st.weights[t] * 100) + '%</span></span>' +
     '<div class="bar-track"><div class="bar-fill" style="width:' + st.tm[t] + '%;--barc:' + colors[t] + '"></div></div><span>' + st.tm[t] + '%</span></div>').join('');
 }
 
@@ -366,19 +483,49 @@ function renderCheckin() {
   $('#streakLine').innerHTML = '🔥 连续打卡 <b>' + st.streak + '</b> 天 · 今日 <b>' + todayDone() + '</b> 次复习';
   renderPlan();
 }
+function calculatePlan(examDate, words, state, now) {
+  const ts = typeof now === 'number' ? now : Date.now();
+  const exam = new Date(examDate + 'T00:00:00').getTime();
+  const rawDays = Math.ceil((exam - ts) / 864e5);
+  const expired = !isFinite(rawDays) || rawDays <= 0;
+  const days = expired ? 0 : rawDays;
+  const remain = words.filter(e => !state.words[e.w]).length;
+  const per = !expired && remain > 0
+    ? Math.min(80, Math.max(1, Math.ceil(remain / Math.max(1, Math.floor(days * 0.55)))))
+    : 0;
+  return { days, expired, remain, per };
+}
 function renderPlan() {
-  const exam = new Date(S.examDate + 'T00:00:00');
-  const days = Math.max(0, Math.ceil((exam - Date.now()) / 864e5));
+  const plan = calculatePlan(S.examDate, WORDS, S);
+  const days = plan.days, remain = plan.remain, per = plan.per;
   $('#examDays').textContent = days;
-  const learned = Object.keys(S.words).length;
-  const remain = WORDS.length - learned;
-  const per = days > 0 ? Math.max(1, Math.ceil(remain / Math.max(1, Math.floor(days * 0.55)))) : remain;
+  if (plan.expired) {
+    $('#planList').innerHTML = '<div class="q-empty">考试日期已到、已过或无效。更新考试日期后，会重新计算每日新词量。</div>' +
+      '<button class="btn btn-primary btn-block" id="btnPlanExam">更新考试日期</button>';
+    $('#btnPlanExam').onclick = () => { setView('manage'); $('#inpExam').focus(); };
+    return;
+  }
   const wk = n => { const d = new Date(Date.now() + n * 864e5); return (d.getMonth() + 1) + '.' + d.getDate(); };
+  // 建议量只在用户点「采纳」时写入 S.dailyNew，不再自动改写用户手动调低的设置
+  const suggest = per > 0 && per !== S.dailyNew;
+  const baseDesc = remain > 0
+    ? '新词建议每日 <b>' + per + '</b> 个，全部走完 ' + WORDS.length + ' 词库，隔天复习按 SM-2 自动排' +
+      (suggest
+        ? '；当前设置为 ' + S.dailyNew + '。<button class="btn btn-primary btn-block" id="btnPlanAdopt" style="margin-top:10px">采纳建议：每日新词 ' + per + '</button>'
+        : '（与学习设置一致）')
+    : '内置词库已学完，保持到期复习即可；每日新词量保持原值，可在「考点速查」中回看整张卡片';
   $('#planList').innerHTML =
-    planItem('p1', '基础期', wk(0) + ' — ' + wk(Math.min(60, Math.floor(days * .35))), '新词每日 <b>' + per + '</b> 个，全部走完 ' + WORDS.length + ' 词库；隔天复习按 SM-2 自动排') +
+    planItem('p1', '基础期', wk(0) + ' — ' + wk(Math.min(60, Math.floor(days * .35))), baseDesc) +
     planItem('p2', '强化期', wk(Math.floor(days * .35) + 1) + ' — ' + wk(Math.floor(days * .7)), '以到期复习为主，听写错词重点二刷；生词本控制在 <b>30</b> 词以内') +
     planItem('p3', '冲刺期', wk(Math.floor(days * .7) + 1) + ' — 考前 3 天', '写作词 + 翻译词过一遍，高频搭配整块记忆；每日一套听写自测') +
     planItem('p4', '考前几天', '考前 3 天 — 考试日', '只看生词本与错词，早睡调整状态。你已经把打卡坚持到最后一格了');
+  const adopt = $('#btnPlanAdopt');
+  if (adopt) adopt.onclick = () => {
+    S.dailyNew = per; save();
+    $('#inpNew').value = per;
+    renderSidebar(); renderPlan();
+    toast('已采纳建议：每日新词 ' + per + ' 个');
+  };
 }
 function planItem(cls, name, when, desc) {
   return '<div class="plan-item"><span class="ph ' + cls + '">' + name + '</span><div class="pd"><b>' + when + '</b><br>' + desc + '</div></div>';
@@ -511,11 +658,41 @@ function selfTest() {
   const learningState = { words: { abandon: st2 }, dailyNew: 0, newToday: { date: dayKey(new Date(t0)), n: 0 } };
   t('再学等待期内不重复进入到期队列', buildQueue(WORDS, learningState, () => true, t0).queue.length === 0);
   t('再学等待结束后可重新入队', buildQueue(WORDS, learningState, () => true, t0 + 10 * 60 * 1000 + 1).queue.some(e => e.w === 'abandon'));
+  // 等待期内的重测不重复计入打卡与今日次数
+  const reState = JSON.parse(JSON.stringify(DEFAULTS));
+  reState.words.abandon = st2;
+  const reRes = applyReview(reState, entryOf('abandon'), 4, 'study', t0);
+  t('再学重测不重复计数打卡', reRes.retest === true && reState.log[reState.log.length - 1].re === 1 && !(reState.marks[dayKey(new Date(t0))] > 0));
+  // 完整撤销：栈上限与回滚完整性（走与真实撤销同一条 applyUndoSnapshot 路径）
+  undoStack.length = 0;
+  for (let i = 0; i < 25; i++) pushUndoSnap({ marker: i });
+  t('撤销：栈上限 20，超出丢弃最旧', undoStack.length === 20 && undoStack[0].marker === 5 && undoStack[19].marker === 24);
+  undoStack.length = 0;
+  const undoKeep = JSON.parse(JSON.stringify({ words: S.words, log: S.log, marks: S.marks, newToday: S.newToday }));
+  const undoSnap = reviewSnapshot();
+  applyReview(S, WORDS[0], 4, 'study', new Date(2026, 11, 11, 12, 0, 0).getTime());
+  applyUndoSnapshot(undoSnap);
+  t('撤销：单词/日志/打卡/新词计数完整回滚',
+    JSON.stringify(S.words) === JSON.stringify(undoKeep.words)
+    && JSON.stringify(S.log) === JSON.stringify(undoKeep.log)
+    && JSON.stringify(S.marks) === JSON.stringify(undoKeep.marks)
+    && JSON.stringify(S.newToday) === JSON.stringify(undoKeep.newToday));
+  // 真实链路：rateStudy 评分 → undoLastReview 回滚（底部按钮与 Z 键走同一实现）
+  const liveKeep = JSON.parse(JSON.stringify({ log: S.log, marks: S.marks, words: S.words }));
+  buildStudyQueue();
+  rateStudy(4, 'study');
+  t('撤销：评分会压入一条可撤销快照', undoStack.length === 1 && S.log.length === liveKeep.log.length + 1);
+  undoLastReview();
+  t('撤销：undoLastReview 完整复原状态', JSON.stringify(S.log) === JSON.stringify(liveKeep.log)
+    && JSON.stringify(S.marks) === JSON.stringify(liveKeep.marks)
+    && JSON.stringify(S.words) === JSON.stringify(liveKeep.words) && undoStack.length === 0);
+  t('撤销：底部按钮已接真撤销', typeof $('#dockPrev').onclick === 'function');
   // 数据一致性：评分、日志与打卡共用同一个时间戳
   const testState = JSON.parse(JSON.stringify(DEFAULTS));
   const crossTs = new Date(2026, 11, 10, 23, 59, 59, 999).getTime();
   const review = applyReview(testState, WORDS[0], 4, 'study', crossTs);
   t('评分日志与打卡日期一致', testState.log[0].ts === crossTs && review.day === dayKey(new Date(crossTs)) && testState.marks[review.day] === 1);
+  t('刷词与听写共用统一评分管线', /recordReview\(/.test(rateStudy.toString()) && /recordReview\(/.test(dictCheck.toString()));
   // 判分
   t('判分：大小写与空格归一', DICTATION.judge('  Colour ', 'colour').ok === true);
   t('判分：英美变体等同', DICTATION.judge('realise', 'realize').ok === true);
@@ -525,12 +702,40 @@ function selfTest() {
   const queueState = { words: {}, dailyNew: 3, newToday: { date: dayKey(new Date(t0)), n: 0 } };
   const r = buildQueue(WORDS, queueState, () => true, t0);
   t('队列：新词数受每日上限约束', r.fresh.length === 3 && r.queue.length === 3);
+  const rolloverState = { words: {}, dailyNew: 3, newToday: { date: dayKey(new Date(2026, 0, 1)), n: 3 } };
+  t('队列：跨天重新发放新词额度', buildQueue(WORDS, rolloverState, () => true, t0).fresh.length === 3);
   t('听写：全新状态不抽取新词', buildDictationQueue(WORDS, queueState, () => true, t0).length === 0);
   t('听写：等待中的再学词不重复抽取', buildDictationQueue(WORDS, learningState, () => true, t0).length === 0);
+  // 听写会话可持久化、可续用：当日未完成 → 可恢复；已完成 / 含未知词 → 重新生成
+  const inDict = w => WORDS.some(e => e.w === w);
+  const sess = resumeDictationFrom({ date: dayKey(), list: [WORDS[0].w, WORDS[1].w], i: 1, ok: 2, all: 3 }, inDict);
+  t('听写：当日未完成会话可续用', sess !== null && sess.i === 1 && sess.ok === 2 && sess.all === 3);
+  t('听写：已完成会话不续用', resumeDictationFrom({ date: dayKey(), list: [WORDS[0].w], i: 1, ok: 1, all: 1 }, inDict) === null);
+  t('听写：含未知词的会话不续用', resumeDictationFrom({ date: dayKey(), list: ['__nope__'], i: 0, ok: 0, all: 0 }, inDict) === null);
   // 统计
   const stat = computeStats(WORDS, S);
   t('统计：字段齐全且为数值', [stat.total, stat.correctRate, stat.streak, stat.mastered].every(x => typeof x === 'number'));
   t('统计：热力格 84 格', stat.cells.length === 84);
+  const weightWords = [
+    { w: '__listen', tag: ['listen'] }, { w: '__read', tag: ['read'] },
+    { w: '__write', tag: ['write'] }, { w: '__trans', tag: ['trans'] }
+  ];
+  const weightState = { log: [], marks: {}, words: {
+    __listen: { interval: 21 }, __read: { interval: 21 }, __write: { interval: 0 }, __trans: { interval: 0 }
+  } };
+  const weighted = computeStats(weightWords, weightState);
+  t('统计：听读 35%、写译 15% 真实加权', weighted.weightedMastery === 70 && weighted.weights.listen === 0.35 && weighted.weights.trans === 0.15);
+  // 没学任何带题型标签的词时，掌握度退化为全部已学词整体掌握度，不再显示 0%
+  const plainWords = [{ w: '__plain', tag: [] }];
+  t('统计：无题型标签时掌握度不归零', computeStats(plainWords, { log: [], marks: {}, words: { __plain: { interval: 21 } } }).weightedMastery === 100);
+  // 速查、例句高亮与备考计划
+  t('速查：超过 60 条提示剩余数量', lookupOverflowText(142, 60) === '仅显示前 60 条，还有 82 条，请细化关键词');
+  t('高亮：完整词形不误伤同前缀单词', highlightExample('Accounting comes before account.', 'account') === 'Accounting comes before <mark class="key">account</mark>.');
+  t('高亮：连字符词条按整体匹配', highlightExample('It is well-known.', 'well-known') === 'It is <mark class="key">well-known</mark>.');
+  const pastPlan = calculatePlan('2025-01-01', WORDS, { words: {} }, t0);
+  t('计划：已过考期进入明确兜底分支', pastPlan.expired && pastPlan.days === 0 && pastPlan.per === 0);
+  const manyWords = Array.from({ length: 1000 }, (_, i) => ({ w: 'demo-' + i }));
+  t('计划：每日新词建议量封顶 80', calculatePlan('2026-01-03', manyWords, { words: {} }, t0).per === 80);
   // 序列化与 CSV 转义
   const j = JSON.parse(JSON.stringify(S));
   t('状态可 JSON 序列化往返', j.dailyNew === S.dailyNew && Array.isArray(j.log));
@@ -540,17 +745,25 @@ function selfTest() {
   t('词库 ≥ 120 条（赛题演示数据 ≥ 20 条）', WORDS.length >= 120);
   const dup = WORDS.map(e => e.w).filter((w, i, a) => a.indexOf(w) !== i);
   t('词库无重复词条', dup.length === 0);
+  // 字段语义边界（NOTICE.md §4）：开放词库词条不冒充词根；rel 覆盖足够支撑记忆法页签
+  t('词库：开放词库词条不冒充词根', WORDS.filter(e => e.src === 'KyleBing 四级开放词库').every(e => !e.root));
+  t('词库：同根/派生词字段覆盖充足', WORDS.filter(e => e.rel).length >= 800);
   const first = WORDS[0], wordCount = WORDS.length;
   const added = W(first.w, first.ipa, first.pos, first.zh, first.en, first.ex, first.exZh, first.tag, first.src, first.syn, first.root, first.coll);
   t('词库重复写入会被拒绝', added === false && WORDS.length === wordCount);
-  // 桥接 once 必须只触发一次
+  // 桥接 once 自移除不能使 dispatch 跳过其他监听器
   let onceCount = 0;
+  const dispatchOrder = [];
+  const persistent = () => dispatchOrder.push('persistent');
   if (window.cloudBridge) {
-    window.cloudBridge.once('__selftest', () => onceCount++);
+    window.cloudBridge.once('__selftest', () => { onceCount++; dispatchOrder.push('once'); });
+    window.cloudBridge.on('__selftest', persistent);
     window.cloudBridge.dispatch({ type: '__selftest', payload: '' });
     window.cloudBridge.dispatch({ type: '__selftest', payload: '' });
+    window.cloudBridge.off('__selftest', persistent);
   }
   t('云桥 once 回调只执行一次', onceCount === 1);
+  t('云桥 dispatch 使用快照且不跳过监听器', dispatchOrder.join(',') === 'once,persistent,persistent');
   // 渲染
   t('DOM：6 个视图面板齐备', $$('.pane').length === 6);
   const errs = window.__errs || [];
@@ -593,7 +806,8 @@ function bind() {
   $$('.deck-row').forEach(b => b.onclick = () => {
     S.deck = b.dataset.deck; save();
     $$('.deck-row').forEach(x => x.classList.toggle('selected', x === b));
-    buildStudyQueue(); renderStudy(); renderSidebar();
+    buildStudyQueue(); renderStudy(); renderSidebar(); startDictation();   // 词书变更后听写队列同步重建
+    undoStack.length = 0;            // 队列已重建，旧快照不再适用
     toast('已切换词书：' + deckName());
   });
   $('#themeBtn').onclick = () => {
@@ -612,7 +826,7 @@ function bind() {
   $('#gListen').onclick = () => { const e = Q[qi]; if (e) say(e.w); };
   $$('.grade[data-q]').forEach(b => b.onclick = () => { b.classList.remove('gx-pop'); void b.offsetWidth; b.classList.add('gx-pop'); rateStudy(+b.dataset.q); });
   $('#btnStar').onclick = () => { const e = Q[qi]; if (e) { toggleStar(e.w); renderStudy(); } };
-  $('#dockPrev').onclick = () => { qi = Math.max(0, qi - 1); renderStudy(); };
+  $('#dockPrev').onclick = () => undoLastReview();   // 真撤销：回滚上一次评分并保存
   $('#dockSpeak').onclick = () => { const e = Q[qi]; if (e) say(e.w); };
   $('#dockStar').onclick = () => { const e = Q[qi]; if (e) { toggleStar(e.w); renderStudy(); } };
   $('#dockSkip').onclick = () => { const e = Q[qi]; if (e) { Q.splice(qi, 1); Q.push(e); renderStudy(); toast('已顺延到队尾'); } };
@@ -629,7 +843,12 @@ function bind() {
     const map = {
       syn: e && e.syn ? '<div class="line">同义词：<b>' + esc(e.syn) + '</b></div><div class="line">写作替换前先核对搭配与语境。</div>' : '<div class="line">本词条暂未收录近义，试试 AI 讲解。</div>',
       coll: e && e.coll ? '<div class="line">高频搭配：<b>' + esc(e.coll) + '</b></div>' : '<div class="line">本词条暂未收录搭配，可看例句记整块。</div>',
-      memo: e && e.root ? '<div class="line"><b>' + esc(e.root) + '</b></div><div class="line">先拆词根，再回到例句里读一遍。</div>' : '<div class="line">暂无词根拆解，绑定例句记忆同样有效。</div>'
+      // 记忆法：词根拆解与同根/派生词分别标注，互不冒充（见 NOTICE.md §4）
+      memo: e && e.root
+        ? '<div class="line">词根拆解：<b>' + esc(e.root) + '</b></div><div class="line">先拆词根，再回到例句里读一遍。</div>'
+        : (e && e.rel
+          ? '<div class="line">同根 / 派生词：<b>' + esc(e.rel) + '</b></div><div class="line">把家族词串成一组记，再回到例句里读一遍。</div>'
+          : '<div class="line">暂无词根拆解，绑定例句记忆同样有效。</div>')
     };
     if (b.dataset.tab === 'ai') { openDrawer(); if (e) dwAI(entryOf(e.w)); $('#tabBody').textContent = '— 已在右侧打开讲解笔记'; return; }
     $('#tabBody').innerHTML = e ? map[b.dataset.tab] : '—';
@@ -703,6 +922,7 @@ function bind() {
       const qs = { Digit1: 2, Digit2: 3, Digit3: 4, Digit4: 5 };
       rateStudy(qs[e.code]);
     }
+    if (e.key.toLowerCase() === 'z') { e.preventDefault(); undoLastReview(); }
     if (e.key.toLowerCase() === 'a') openDrawer();
     if (e.key === 'Escape') closeDrawer();
   });
@@ -711,11 +931,12 @@ function bind() {
 
 /* ================= 启动 ================= */
 function boot() {
+  undoStack.length = 0;              // 导入/重置/云恢复后旧快照一律作废
   document.documentElement.dataset.theme = S.theme || 'light';
   $('#wordCard').dataset.skin = S.skin || 'grid';
   $$('.skin-picker button').forEach(b => b.classList.toggle('active', b.dataset.skin === S.skin));
   buildStudyQueue();
-  DQ = buildDictationQueue(WORDS, S, deckFilter); di = 0;
+  resumeDictation();   // 优先续用当日未完成的听写会话，刷新不丢进度
   $('#inpNew').value = S.dailyNew;
   $('#inpTarget').value = S.dailyTarget;
   $('#inpExam').value = S.examDate;

@@ -51,9 +51,11 @@ standalone 默认把备份写到 `services/api/.wordshore-data/`，该目录已�
 | `LLM_BASE_URL` | OpenAI 兼容端点，如 `https://.../v1` | AI 功能需要 |
 | `LLM_API_KEY` | 模型密钥，仅存云端 | AI 功能需要 |
 | `LLM_MODEL` | 模型名 | 可选 |
-| `WORDSHORE_AI_RATE_LIMIT` | 单安装每分钟 AI 请求上限 | 可选，默认 10 |
+| `WORDSHORE_AI_RATE_LIMIT` | 每口令每分钟 AI 请求上限（限流按口令哈希分桶，不信客户端自报的安装标识） | 可选，默认 10 |
 
 **普通函数环境要实现真实云备份，仍需按 `OOS-ADAPTER.md` 接入官方对象存储或 KV SDK。** 当前代码在没有持久存储配置时返回 503，不会隐式写临时文件，也不会伪报上传成功。
+
+**存储键绑定**：备份落盘文件名 = `HMAC-SHA256(WORDSHORE_TOKEN, x-wordshore-client)` 前 24 位十六进制；仅知他人 clientId 无法读/写对方备份，只有同时学握口令与安装标识才可访问对应桶。
 
 ## 3. App 配置
 
@@ -72,6 +74,8 @@ standalone 默认把备份写到 `services/api/.wordshore-data/`，该目录已�
 - [ ] 缺少或非法 `x-wordshore-client` 返回 400。
 - [ ] 使用安装 A 上传后，安装 B 查询应为 404，不能读到 A 的备份。
 - [ ] A、B 分别上传后，各自只能读到自己的备份。
+- [ ] 携带自己口令 + 他人 clientId 无法读到他人备份（存储键由口令派生，文件名不含 clientId）。
+- [ ] AI 限流按口令计数：同口令换不同 client 头仍共用同一限额，超过返回 429。
 - [ ] 非白名单 Origin 返回 403；响应不使用 `Access-Control-Allow-Origin: *`。
 - [ ] 未配置 LLM 时，`POST /api/ai` 返回 503 和 `degrade:"local"`，App 使用本地讲解。
 - [ ] 云端备份恢复前出现覆盖确认；旧备份冲突会再次提示。

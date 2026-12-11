@@ -7,6 +7,7 @@
  */
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
+import { createHash } from 'node:crypto'
 
 export const aiRoute = new Hono()
 
@@ -34,6 +35,13 @@ function text(value: unknown, maxLength: number): string {
   return typeof value === 'string' ? value.trim().slice(0, maxLength) : ''
 }
 
+/** 限流桶键：以已鉴权口令的哈希为准。
+ *  不再信任客户端自报的 x-wordshore-client —— 否则换随机 client 头即可绕过限额；
+ *  同一口令下的所有安装共享一个桶，攻击者没有口令就无法通过前置鉴权。 */
+function bucketKeyForToken(token: string): string {
+  return 'tok:' + createHash('sha256').update(token).update('wordshore-ai').digest('hex').slice(0, 32)
+}
+
 function allowRequest(key: string): boolean {
   const now = Date.now()
   for (const [bucketKey, bucket] of rateBuckets) {
@@ -57,12 +65,14 @@ aiRoute.post('/', bodyLimit({
   const payload = record(await c.req.json().catch(() => null))
   if (!payload) return c.json({ ok: false, error: 'invalid JSON body', degrade: 'local' }, 400)
 
-  const q = text(payload.q, 500)
-  const word = text(payload.word, 80)
-  if (!q) return c.json({ ok: false, error: 'missing q', degrade: 'local' }, 400)
-  if (text(payload.q, 501).length > 500 || text(payload.word, 81).length > 80) {
+  const rawQ = typeof payload.q === 'string' ? payload.q.trim() : ''
+  const rawWord = typeof payload.word === 'string' ? payload.word.trim() : ''
+  if (!rawQ) return c.json({ ok: false, error: 'missing q', degrade: 'local' }, 400)
+  if (rawQ.length > 500 || rawWord.length > 80) {
     return c.json({ ok: false, error: 'q or word too long', degrade: 'local' }, 400)
   }
+  const q = rawQ.slice(0, 500)
+  const word = rawWord.slice(0, 80)
 
   const base = process.env.LLM_BASE_URL
   const key = process.env.LLM_API_KEY
@@ -71,10 +81,7 @@ aiRoute.post('/', bodyLimit({
     return c.json({ ok: false, error: 'llm not configured', degrade: 'local' }, 503)
   }
 
-  const client = text(c.req.header('x-wordshore-client'), 80)
-    || text(c.req.header('x-forwarded-for'), 100)
-    || 'anonymous'
-  if (!allowRequest(client)) {
+  if (!allowRequest(bucketKeyForToken(c.req.header('x-wordshore-token') || ''))) {
     c.header('Retry-After', '60')
     return c.json({ ok: false, error: 'rate limit exceeded', degrade: 'local' }, 429)
   }

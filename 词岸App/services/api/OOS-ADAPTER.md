@@ -10,7 +10,7 @@
    - `storageConfigured()`：识别正式 OOS 配置；
    - `putBackup(key, content)`：调用 putObject；
    - `getBackup(key)`：调用 getObject，未找到时返回 `null`。
-4. 保留现有路由的鉴权、2MB 限制、JSON 结构校验和客户端 key 生成逻辑。key 形如 `backup-<clientId>.json`，不要改回所有安装共用的 `backup-latest.json`。
+4. 保留现有路由的鉴权、2MB 限制、JSON 结构校验和存储键派生逻辑。key 形如 `backup-<HMAC-SHA256(服务端口令, clientId) 前 24 位>.json`，不要改回所有安装共用的 `backup-latest.json`，也不要改回明文 clientId 键（仅知他人安装标识即可越权读写）。
 5. 配置环境变量（以实际 SDK 为准）：
 
 | 变量 | 说明 |
