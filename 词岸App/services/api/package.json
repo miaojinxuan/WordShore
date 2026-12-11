@@ -6,7 +6,7 @@
   "main": "dist/index.js",
   "scripts": {
     "dev": "cross-env WORDSHORE_STANDALONE=1 tsx src/index.ts",
-    "build": "tsc",
+    "build": "node tools/check-cloud-sync.cjs && tsc",
     "typecheck": "tsc --noEmit",
     "start": "cross-env WORDSHORE_STANDALONE=1 node dist/index.js"
   },

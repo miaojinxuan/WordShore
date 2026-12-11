@@ -14,17 +14,21 @@
 │   ├── pages/settings/        # 设置页：云增强开关/端点/备份恢复/考试日期
 │   ├── utssdk/app-android/    # UTS 网络层 CloudAPI
 │   ├── tools/import-words.cjs # 词库导入脚本（开放词库 → words.js，含来源哈希校验，可复现）
-│   └── static/hybrid/web/     # ← H5 内核产物放置处（见下）
+│   └── static/hybrid/web/     # H5 唯一业务真相源：七视图 + 1000 词，浏览器直接打开即用
 ├── services/api/              # Hono 云函数（部署到天翼云函数计算）
 │   ├── src/app.ts             # 路由（health/backup/ai）+ token 鉴权中间件
 │   ├── src/index.ts           # 平台入口适配层（天翼云 HTTP 事件 → Request 归一）
 │   ├── src/backup/store.ts    # 按安装隔离的备份存储（standalone 本地文件；生产持久存储）
-│   ├── src/routes/ai.ts       # AI 讲解代理（key 只存云端，失败 503 → App 降级本地）
-│   ├── public/cloud.js        # H5 侧云桥适配层（备份 14s / AI 22s 分级超时，必降级）
+│   ├── src/routes/ai.ts       # AI 讲解与长难句代理（key 只存云端，失败降级本地）
+│   ├── public/cloud.js        # H5 侧云桥适配层副本
+│   ├── tools/check-cloud-sync.cjs # 构建前校验两份 cloud.js 字节一致
 │   ├── DEPLOY.md              # 部署手册（先看这个）
 │   └── OOS-ADAPTER.md         # 对象存储适配说明
+├── tools/check-front.ps1      # Edge 无头回归：cloud.js 一致性 + 55 项自检 + 七视图
+├── docs/AI落地方案.md         # 已执行方案归档与防回退清单
 ├── docs/bridge-protocol.md    # web-view 双向桥接协议
-├── NOTICE.md                  # 第三方素材、许可与数据边界说明（词库来源/哈希/真题边界）
+├── PLAN.md                    # 当前产品、实现、验收与后续优先级
+├── NOTICE.md                  # 第三方素材、许可与数据边界说明
 └── README.md                  # 本文件
 ```
 
@@ -39,7 +43,7 @@
 | 层 | 职责 | 失败时 |
 |---|---|---|
 | uni-app x 壳 | 页面容器、原生设置页、UTS 网络层 | web-view 内核照常独立可用 |
-| H5 内核（web-view） | 刷词/听写/速查/看板全部业务 + localStorage 持久化 | 与纯浏览器版完全一致 |
+| H5 内核（web-view） | 刷词/听写/速查/长难句/统计/打卡/数据管理 + localStorage 持久化 | 与纯浏览器版完全一致 |
 | Hono 云函数 | 仅 3 件事：云备份 / AI 讲解代理 / 健康检查 | 503 + `degrade:local`，App 自动回本地 |
 | 持久存储 | 每个安装独立保存备份 JSON | 未配置持久目录或 OOS/KV 适配时明确返回 503，不写临时目录 |
 
@@ -49,7 +53,27 @@
 
 - 网页本体唯一源码位置：`apps/shell/static/hybrid/web/`，浏览器双击 `index.html` 即用，是演示与提交的保底形态。
 - `apps/shell/` 通过 web-view 直接承载这份内核，并增加原生设置页、云备份和 AI 代理能力。
-- `services/api/public/cloud.js` 与内核根目录的 `cloud.js` 是同步副本，修改后需保持一致。
+- `services/api/public/cloud.js` 与内核根目录的 `cloud.js` 是同步副本，构建和前端回归都会自动校验一致性。
 - 本地学习状态与词库只有一份源码，不再依赖已删除的旧版目录。
+
+## 自检与交付前检查
+
+在项目根执行：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-front.ps1
+```
+
+脚本自动定位 Edge，检查 `cloud.js` 双副本、55 项内嵌自检、七视图与手账关键元素；退出码 0 才通过。也可直接打开 `apps/shell/static/hybrid/web/index.html#selftest` 查看页面内自检。
+
+云函数构建：
+
+```powershell
+cd services\api
+npm run build
+npm run typecheck
+```
+
+`build` 会先比较两份 `cloud.js` 的 SHA-256，不一致即失败。完整实现口径、当前未完成事项与验收矩阵见 `PLAN.md`。
 
 > AI生成
