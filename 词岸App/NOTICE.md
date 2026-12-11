@@ -49,6 +49,14 @@
 
 H5 学习内核本体零依赖（原生 HTML/CSS/JS），上述 CDN 资源均不阻塞离线使用。
 
+## 5.1 设计参考（非代码拷贝）
+
+「长难句精析」模块（`js/sentence.js` 与云函数 `ai.ts` 的分析 schema）的两层标注模型
+（成分层 + 从句层正交、成分/从句类型枚举、逐字拼接校验、降级策略）参考了开源项目
+water0523/kaoyan-sentence-analyzer 的设计思路（MIT License），代码为词岸独立实现，
+未直接复制其源码；其内置的 ECDICT 词典数据未被采用。参考链接：
+<https://github.com/water0523/kaoyan-sentence-analyzer>
+
 ## 6. 隐私与数据边界
 
 - 学习数据默认仅存本机浏览器 localStorage；云备份为可选增强，需用户在原生设置页主动启用并配置云端。

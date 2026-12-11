@@ -90,11 +90,12 @@ function entryOf(w) { return WORDS.find(e => e.w === w); }
 function setView(v) {
   $$('.pane').forEach(p => p.classList.toggle('active', p.id === 'pane-' + v));
   $$('.side-row[data-view], .view-seg button').forEach(b => b.classList.toggle('active', b.dataset.view === v));
-  const names = { study: '高速刷词', dictation: '听写训练', lookup: '考点速查', stats: '学习统计', checkin: '打卡与计划', manage: '数据管理' };
+  const names = { study: '高速刷词', dictation: '听写训练', lookup: '考点速查', sentence: '长难句精析', stats: '学习统计', checkin: '打卡与计划', manage: '数据管理' };
   $('#crumbs').innerHTML = '<b>' + (names[v] || '') + '</b> <span>· ' + deckName() + '</span>';
   if (v === 'stats') renderStats();
   if (v === 'checkin') renderCheckin();
   if (v === 'dictation') resumeDictation();
+  if (v === 'sentence') SENTENCE.renderView();
   if (v === 'manage') syncCloudUI();
 }
 function deckName() { return S.deck === 'all' ? '全部词库' : (TAGCN[S.deck] || '') + '词书'; }
@@ -387,7 +388,7 @@ function dictHint() {
 }
 
 /* ================= 速查 ================= */
-let lkTag = 'all';
+let lkTag = 'all', lkOffset = 60;
 function lookupOverflowText(total, limit) {
   const max = typeof limit === 'number' ? limit : 60;
   const rest = Math.max(0, total - max);
@@ -400,17 +401,20 @@ function renderLookup() {
     (!q || e.w.toLowerCase().includes(q) || e.zh.includes(q) || (e.syn || '').toLowerCase().includes(q))
   );
   $('#lkCount').textContent = '共 ' + res.length + ' 词' + (q ? ' · 命中「' + esc(q) + '」' : '');
-  const rows = res.slice(0, 60).map(e =>
+  const rows = res.slice(0, lkOffset).map(e =>
     '<div class="lk-row" data-w="' + esc(e.w) + '">' +
     '<span class="w">' + esc(e.w) + (S.starred.includes(e.w) ? ' <span class="star">★</span>' : '') + '</span>' +
     '<span class="m">' + esc(e.pos) + ' ' + esc(e.zh) + '</span>' +
     '<span class="t">' + e.tag.map(t => '<span class="gtag ' + ({ high: 'amber', read: 'blue', listen: 'pink', write: 'green', trans: 'kraft' }[t] || '') + '">' + TAGCN[t] + '</span>').join('') + '</span></div>'
   ).join('');
-  const overflow = lookupOverflowText(res.length, 60);
+  const rest = Math.max(0, res.length - Math.min(res.length, lkOffset));
+  const more = rest > 0 ? '<button class="lk-more-btn" id="lkMore">展开更多 · 还有 ' + rest + ' 条</button>' : '';
   $('#lkList').innerHTML = rows
-    ? rows + (overflow ? '<div class="lk-more">' + esc(overflow) + '</div>' : '')
+    ? rows + more
     : '<div class="q-empty">没有找到「' + esc(q) + '」<br>换个关键词试试</div>';
   $$('#lkList .lk-row').forEach(r => r.onclick = () => showDetail(r.dataset.w));
+  const mb = $('#lkMore');
+  if (mb) mb.onclick = () => { lkOffset += 60; renderLookup(); };
 }
 let lkCur = null;
 function showDetail(w) {
@@ -422,6 +426,13 @@ function showDetail(w) {
     '<div class="card-head"><div><div class="word-hero">' + esc(e.w) + '</div>' +
     '<div class="word-phonetic"><span class="ipa">' + esc(e.ipa) + '</span>' +
     '<button class="play-mini" id="lkSpeak">▷</button></div></div>' +
+    '<div class="stamp" aria-hidden="true"><svg viewBox="0 0 104 124" xmlns="http://www.w3.org/2000/svg">' +
+    '<rect x="5" y="5" width="94" height="114" fill="#FDFBF3" opacity=".92"/>' +
+    '<rect x="5" y="5" width="94" height="114" fill="none" stroke="#C9AA79" stroke-width="5" stroke-dasharray="5 5"/>' +
+    '<rect x="17" y="17" width="70" height="90" fill="none" stroke="#C9AA79" stroke-width="1.3" opacity=".7"/>' +
+    '<path d="M52 36 l4.2 8.6 9.4 1.3 -6.8 6.7 1.6 9.4 -8.4 -4.4 -8.4 4.4 1.6 -9.4 -6.8 -6.7 9.4 -1.3 Z" fill="#E5A45F" opacity=".85"/>' +
+    '<text x="52" y="88" text-anchor="middle" font-size="14" font-weight="700" fill="#8A6E44">CET·4</text>' +
+    '<text x="52" y="101" text-anchor="middle" font-size="9" fill="#A98F6F">高频凭证</text></svg></div>' +
     '<button class="bookmark-btn' + (S.starred.includes(e.w) ? ' on' : '') + '" id="lkStar">' + (S.starred.includes(e.w) ? '★' : '☆') + '</button></div>' +
     '<div class="word-meaning"><span class="pos">' + esc(e.pos) + '</span><span class="zh">' + esc(e.zh) + '</span><span class="sub">' + (e.syn ? '同义 ' + esc(e.syn) : '') + '</span></div>' +
     '<div class="detail-block open"><div class="fold-head"><span class="chev" style="transform:rotate(90deg)">▸</span><span>典型例句 ☆☆</span></div>' +
@@ -765,7 +776,15 @@ function selfTest() {
   t('云桥 once 回调只执行一次', onceCount === 1);
   t('云桥 dispatch 使用快照且不跳过监听器', dispatchOrder.join(',') === 'once,persistent,persistent');
   // 渲染
-  t('DOM：6 个视图面板齐备', $$('.pane').length === 6);
+  t('DOM：7 个视图面板齐备', $$('.pane').length === 7);
+  // 长难句模块
+  const sentPickedA = SENTENCE.pickSentences(WORDS), sentPickedB = SENTENCE.pickSentences(WORDS);
+  t('长难句：精选句确定性且来自词库例句', sentPickedA.length >= 1 && JSON.stringify(sentPickedA) === JSON.stringify(sentPickedB) && WORDS.some(e => e.ex === sentPickedA[0].text));
+  const connHit = SENTENCE.identifyConnectives('I think that the book which you gave me is interesting.');
+  t('长难句：连词识别命中 that 与 which', connHit.some(c => c.w === 'that') && connHit.some(c => /which|who|whom|whose/.test(c.w)));
+  t('长难句：分析校验拒绝丢字结果', SENTENCE.validateAnalysis('He runs.', { segments: [{ text: 'He', type: 'subject' }] }).ok === false);
+  t('长难句：分析校验接受完整切分', SENTENCE.validateAnalysis('He runs.', { segments: [{ text: 'He ', type: 'subject' }, { text: 'runs.', type: 'predicate' }], clauses: [] }).ok === true);
+  t('长难句：token 切分词、空格与标点', SENTENCE.tokenize('a b.').length === 4 && SENTENCE.tokenize('a b.').filter(x => /^[A-Za-z]/.test(x.t)).length === 2);
   const errs = window.__errs || [];
   t('运行期无已捕获错误', errs.length === 0);
   const pass = T.filter(x => x[1]).length;
@@ -800,6 +819,7 @@ function seedDemo() {
 
 /* ================= 事件绑定 ================= */
 function bind() {
+  SENTENCE.bind();   // 长难句模块自绑定
   // 视图
   $$('[data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
   // 词书
@@ -860,22 +880,66 @@ function bind() {
     else if (ev.key === 'Tab') { ev.preventDefault(); const e = DQ[di]; if (e) say(e.w); }
   });
   // 速查
-  $('#lkQ').addEventListener('input', renderLookup);
+  $('#lkQ').addEventListener('input', () => { lkOffset = 60; renderLookup(); });
   $$('#lkChips .gtag').forEach(b => b.onclick = () => {
     lkTag = b.dataset.tag;
     $$('#lkChips .gtag').forEach(x => x.classList.toggle('on', x === b));
-    renderLookup();
+    lkOffset = 60; renderLookup();
   });
   // 抽屉
   $('#dwClose').onclick = closeDrawer;
   $('#dwSend').onclick = dwSend;
   $('#dwInput').addEventListener('keydown', ev => { if (ev.key === 'Enter') dwSend(); });
   $$('#dwChips .chip-q').forEach(c => c.onclick = () => { $('#dwInput').value = c.textContent; dwSend(); });
-  // 小熊
-  $('#buddy').onclick = () => {
-    const pool = ['抱住星星，今天也要加油背词呀 ✦', '今日已完成 ' + todayDone() + ' 次，稳住！', '复习比学新词更重要哦', '距考试还有 ' + $('#examDays').textContent + ' 天，一步一步来'];
-    toast(pool[Math.floor(Math.random() * pool.length)]);
-  };
+  // 小熊：可拖动（位置记忆，手机端可挪开底部按钮），轻点保留彩蛋并眨眼
+  (function () {
+    const el = $('#buddy'); if (!el) return;
+    const KEY = 'wordshore.buddyPos';
+    let pid = null, sx = 0, sy = 0, bx = 0, by = 0, moved = false;
+    const apply = (x, y) => { el.classList.add('pinned'); el.style.left = x + 'px'; el.style.top = y + 'px'; };
+    const clamp = (x, y) => {
+      const r = el.getBoundingClientRect();
+      return [Math.min(Math.max(x, 4), innerWidth - r.width - 4), Math.min(Math.max(y, 4), innerHeight - r.height - 4)];
+    };
+    try {
+      const p = JSON.parse(localStorage.getItem(KEY) || 'null');
+      if (p && typeof p.x === 'number' && typeof p.y === 'number') { const c = clamp(p.x, p.y); apply(c[0], c[1]); }
+    } catch (e) {}
+    el.addEventListener('pointerdown', ev => {
+      if (pid !== null) return;
+      pid = ev.pointerId;
+      try { el.setPointerCapture(pid); } catch (e) {}
+      const r = el.getBoundingClientRect();
+      sx = ev.clientX; sy = ev.clientY; bx = r.left; by = r.top; moved = false;
+      el.classList.add('drag');
+    });
+    el.addEventListener('pointermove', ev => {
+      if (pid === null || ev.pointerId !== pid) return;
+      const dx = ev.clientX - sx, dy = ev.clientY - sy;
+      if (Math.abs(dx) + Math.abs(dy) > 6) moved = true;
+      if (moved) { const c = clamp(bx + dx, by + dy); apply(c[0], c[1]); }
+    });
+    const end = ev => {
+      if (pid === null || ev.pointerId !== pid) return;
+      el.classList.remove('drag');
+      if (moved) {
+        const r = el.getBoundingClientRect();
+        try { localStorage.setItem(KEY, JSON.stringify({ x: r.left, y: r.top })); } catch (e) {}
+      } else {
+        el.classList.remove('blink'); void el.offsetWidth; el.classList.add('blink');
+        const pool = ['抱住星星，今天也要加油背词呀 ✦', '今日已完成 ' + todayDone() + ' 次，稳住！', '复习比学新词更重要哦', '距考试还有 ' + $('#examDays').textContent + ' 天，一步一步来'];
+        toast(pool[Math.floor(Math.random() * pool.length)]);
+      }
+      pid = null;
+    };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    addEventListener('resize', () => {   // 视口变化后把小熊拉回界内
+      if (!el.style.left) return;
+      const r = el.getBoundingClientRect();
+      const c = clamp(r.left, r.top); apply(c[0], c[1]);
+    });
+  })();
   // 数据管理
   $('#btnExport').onclick = exportJSON;
   $('#btnCsv').onclick = exportCSV;
@@ -954,10 +1018,12 @@ function boot() {
   bind();
   boot();
   const v = P.get('view') || H;
-  if (['study', 'dictation', 'lookup', 'stats', 'checkin', 'manage'].includes(v)) setView(v);
+  if (['study', 'dictation', 'lookup', 'sentence', 'stats', 'checkin', 'manage'].includes(v)) setView(v);
   if (P.get('selftest') || H === 'selftest') selfTest();
   // 首次使用引导
   if (!DEMO && !S.log.length && !P.get('view') && !H) {
     setTimeout(() => toast('欢迎来到词岸 ♡ 空格键翻开卡片，1–4 键评分，A 键唤出讲解'), 600);
   }
+  // 开场封面兜底：动画 2 秒后强制移除，保证任何渲染环境（含无头截图）不残留
+  setTimeout(() => { const cv = document.getElementById('cover'); if (cv) cv.remove(); }, 2000);
 })();

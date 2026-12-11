@@ -18,7 +18,17 @@
   </defs>
 </svg>
 
+<div id="cover" aria-hidden="true">
+  <div class="cover-card">
+    <span class="cover-tape"></span>
+    <b>词岸</b>
+    <small>CET-4 · 备考手账</small>
+    <i>翻开今天的一页 →</i>
+  </div>
+</div>
+
 <div id="nebula"><div id="particles"></div></div>
+<div id="grain" aria-hidden="true"></div>
 
 <div id="app">
   <!-- ===== 左栏：牛皮纸文件夹 ===== -->
@@ -29,6 +39,7 @@
       <button class="side-row active" data-view="study"><span class="ic">▤</span>高速刷词<small id="nStudy">0</small></button>
       <button class="side-row" data-view="dictation"><span class="ic">✎</span>听写训练<small id="nDict">0</small></button>
       <button class="side-row" data-view="lookup"><span class="ic">⌕</span>考点速查<small id="nWords">0</small></button>
+      <button class="side-row" data-view="sentence"><span class="ic">✂</span>长难句</button>
       <button class="side-row" data-view="stats"><span class="ic">◔</span>学习统计</button>
       <button class="side-row" data-view="checkin"><span class="ic">❤</span>打卡与计划</button>
       <div class="group-label">词书</div>
@@ -72,6 +83,7 @@
       <button class="active" data-view="study">刷词</button>
       <button data-view="dictation">听写</button>
       <button data-view="lookup">速查</button>
+      <button data-view="sentence">难句</button>
       <button data-view="stats">统计</button>
       <button data-view="checkin">打卡</button>
     </div>
@@ -102,6 +114,16 @@
             <div>
               <div class="word-hero" id="wordHero">word</div>
               <div class="word-phonetic"><span class="ipa" id="wordIpa">/—/</span><button class="play-mini" id="btnSpeak" title="播放发音">▷</button></div>
+            </div>
+            <div class="stamp" aria-hidden="true">
+              <svg viewBox="0 0 104 124" xmlns="http://www.w3.org/2000/svg">
+                <rect x="5" y="5" width="94" height="114" fill="#FDFBF3" opacity=".92"/>
+                <rect x="5" y="5" width="94" height="114" fill="none" stroke="#C9AA79" stroke-width="5" stroke-dasharray="5 5"/>
+                <rect x="17" y="17" width="70" height="90" fill="none" stroke="#C9AA79" stroke-width="1.3" opacity=".7"/>
+                <path d="M52 36 l4.2 8.6 9.4 1.3 -6.8 6.7 1.6 9.4 -8.4 -4.4 -8.4 4.4 1.6 -9.4 -6.8 -6.7 9.4 -1.3 Z" fill="#E5A45F" opacity=".85"/>
+                <text x="52" y="88" text-anchor="middle" font-size="14" font-weight="700" fill="#8A6E44">CET·4</text>
+                <text x="52" y="101" text-anchor="middle" font-size="9" fill="#A98F6F">高频凭证</text>
+              </svg>
             </div>
             <button class="bookmark-btn" id="btnStar" title="加入 / 移出生词本">☆</button>
           </div>
@@ -173,6 +195,33 @@
         <div class="lk-count" id="lkCount">共 0 词</div>
         <div class="lk-list" id="lkList"></div>
         <div class="lk-detail" id="lkDetail"></div>
+      </div></div>
+    </section>
+
+    <!-- 长难句 -->
+    <section class="pane" id="pane-sentence">
+      <div class="stage-scroll"><div class="sent-wrap">
+        <h2>长难句精析</h2>
+        <div class="sub">成分配色 × 从句色块 · 云端 AI 拆解，断网自动降级连词识别</div>
+        <div class="sent-mode local" id="sentMode">◐ 本地连词识别</div>
+        <div class="sent-host" id="sentHost"></div>
+        <div class="sent-meta" id="sentMeta"></div>
+        <div class="sent-trans" id="sentTrans"></div>
+        <div class="sec-head">从句识别</div>
+        <div id="sentClauses"></div>
+        <div class="sec-head">难点词（点 ☆ 收进生词本）</div>
+        <div id="sentGloss" class="sent-gloss"></div>
+        <div class="sent-actions">
+          <button class="btn btn-primary" id="sentAnalyze">✦ AI 拆解成分</button>
+        </div>
+        <div class="sent-legend" id="sentLegend"></div>
+        <div class="sec-head">粘贴任意句子</div>
+        <div class="sent-paste">
+          <textarea id="sentPaste" rows="3" placeholder="粘贴一个英文长难句（600 字符内），点「分析这句」…"></textarea>
+          <button class="btn btn-secondary" id="sentPasteBtn">分析这句</button>
+        </div>
+        <div class="sec-head">词库精选长句</div>
+        <div id="sentChips" class="sent-chips"></div>
       </div></div>
     </section>
 
@@ -265,11 +314,11 @@
         <circle cx="52" cy="38" r="7.5" fill="#C79E76"/><circle cx="52" cy="38" r="3.4" fill="#E9D2B0"/>
         <ellipse cx="39" cy="47" rx="17.5" ry="15.5" fill="#C79E76"/>
         <ellipse cx="39" cy="51" rx="8.2" ry="5.8" fill="#E9D2B0"/>
-        <circle cx="33.5" cy="44" r="2.1" fill="#5A4030"/><circle cx="44.5" cy="44" r="2.1" fill="#5A4030"/>
+        <circle class="eye" cx="33.5" cy="44" r="2.1" fill="#5A4030"/><circle class="eye" cx="44.5" cy="44" r="2.1" fill="#5A4030"/>
         <ellipse cx="39" cy="49.5" rx="2.9" ry="2.1" fill="#5A4030"/>
         <path d="M35 54 q4 3.4 8 0" fill="none" stroke="#5A4030" stroke-width="1.6" stroke-linecap="round"/>
         <circle cx="29" cy="49" r="2.6" fill="rgba(240,150,160,.45)"/><circle cx="49" cy="49" r="2.6" fill="rgba(240,150,160,.45)"/>
-        <path d="M62 27 l3 6 6.6 .9 -4.8 4.7 1.1 6.6 -5.9 -3.1 -5.9 3.1 1.1 -6.6 -4.8 -4.7 6.6 -.9 Z" fill="#F2C75E" stroke="#D9A93E" stroke-width="1.2"/>
+        <path class="star" d="M62 27 l3 6 6.6 .9 -4.8 4.7 1.1 6.6 -5.9 -3.1 -5.9 3.1 1.1 -6.6 -4.8 -4.7 6.6 -.9 Z" fill="#F2C75E" stroke="#D9A93E" stroke-width="1.2"/>
       </svg>
     </div>
 
@@ -297,6 +346,7 @@
 <script src="js/dictation.js"></script>
 <script src="js/stats.js"></script>
 <script src="js/ai.js"></script>
+<script src="js/sentence.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>
