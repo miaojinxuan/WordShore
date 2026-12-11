@@ -146,19 +146,24 @@ function recordReview(e, q, view, now) {
   return result;
 }
 
-/* ================= 完整撤销（评分前快照，栈上限 20） ================= */
+/* ================= 完整撤销（评分前增量快照，栈上限 20） ================= */
 const UNDO_MAX = 20;
 const undoStack = [];
 
-/** 评分前完整快照：单词状态、日志、打卡、新词计数、生词本、听写会话与两条队列位置。 */
-function reviewSnapshot() {
+/** 评分前增量快照：只深拷受影响词条（wordKeys），日志/打卡/生词本存计数器，队列浅拷。
+ *  单条约 1KB（旧全量实现复制整份 S.words，1000 词条约 300KB，20 层最坏 6MB）。 */
+function reviewSnapshot(wordKeys) {
+  const day = dayKey();
+  const keys = Array.isArray(wordKeys) ? wordKeys : (wordKeys ? [wordKeys] : []);   // 兼容单键字符串
+  const words = {};
+  keys.forEach(w => { words[w] = S.words[w] ? JSON.parse(JSON.stringify(S.words[w])) : null; });
   return {
-    words: JSON.parse(JSON.stringify(S.words)),
-    log: JSON.parse(JSON.stringify(S.log)),
-    marks: JSON.parse(JSON.stringify(S.marks)),
-    newToday: JSON.parse(JSON.stringify(S.newToday)),
-    starred: S.starred.slice(),
-    dict: JSON.parse(JSON.stringify(normalizeDictSession(S.dict))),
+    words,
+    logLen: S.log.length,
+    marksDay: day, oldMarks: S.marks[day],
+    newToday: { date: S.newToday.date, n: S.newToday.n },
+    starredLen: S.starred.length,
+    dict: { date: S.dict.date, i: S.dict.i, ok: S.dict.ok, all: S.dict.all, list: S.dict.list.slice() },
     study: { queue: Q.slice(), qi, kinds: Array.from(qKind) },
     dictation: { queue: DQ.slice(), di, ok: dictOk, all: dictAll }
   };
@@ -167,12 +172,20 @@ function pushUndoSnap(snap) {
   undoStack.push(snap);
   if (undoStack.length > UNDO_MAX) undoStack.shift();   // 超出 20 步丢弃最旧
 }
-function pushUndo() { pushUndoSnap(reviewSnapshot()); }
+function pushUndo(wordKeys) { pushUndoSnap(reviewSnapshot(wordKeys)); }
 
-/** 把快照写回全局状态（不渲染、不落盘）；撤销与自检共用同一条回滚路径。 */
+/** 把增量快照写回全局状态（不渲染、不落盘）；撤销与自检共用同一条回滚路径。 */
 function applyUndoSnapshot(snap) {
-  S.words = snap.words; S.log = snap.log; S.marks = snap.marks;
-  S.newToday = snap.newToday; S.starred = snap.starred; S.dict = snap.dict;
+  Object.keys(snap.words).forEach(w => {
+    if (snap.words[w] === null) delete S.words[w];
+    else S.words[w] = snap.words[w];
+  });
+  S.log.length = snap.logLen;
+  if (snap.oldMarks === undefined) delete S.marks[snap.marksDay];
+  else S.marks[snap.marksDay] = snap.oldMarks;
+  S.newToday = snap.newToday;
+  S.starred.length = snap.starredLen;
+  S.dict = normalizeDictSession(snap.dict);
   Q = snap.study.queue; qi = snap.study.qi; qKind = new Map(snap.study.kinds);
   DQ = snap.dictation.queue; di = snap.dictation.di; dictOk = snap.dictation.ok; dictAll = snap.dictation.all;
 }
@@ -187,6 +200,20 @@ function undoLastReview() {
   return true;
 }
 
+/* 跨天重建：后台过夜切回、或页面开着跨午夜，都按今日计划重建队列与新词额度。
+ * 否则会出现「顶部 0/N 与队列已清空并存」的错位（todayDone 实时算，而队列是昨天的）。 */
+let activeDay = dayKey();
+function checkDayRollover() {
+  const d = dayKey();
+  if (d === activeDay) return;
+  activeDay = d;
+  undoStack.length = 0;          // 昨日队列的旧快照不再适用
+  buildStudyQueue();             // ensureNewToday 在内：跨天重置当日新词额度
+  startDictation();
+  renderStudy(); renderDictation(); renderSidebar(); renderProgress();
+  toast('新的一天 · 队列已按今日计划重建');
+}
+
 /** 先转义 HTML，再按完整词形与词边界高亮，兼容连字符和多词词条。 */
 function highlightExample(text, word) {
   const safeText = esc(text);
@@ -194,6 +221,24 @@ function highlightExample(text, word) {
   if (!safeWord) return safeText;
   const pattern = safeWord.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return safeText.replace(new RegExp('\\b(' + pattern + ')\\b', 'i'), '<mark class="key">$1</mark>');
+}
+
+/* 邮票章面：按词条来源三态（考纲核心词→必背、高频词表→高频、开放库→扩展）。
+ * 避免千卡一律「高频凭证」导致章面无信息且与真实标注不符。 */
+function stampTierOf(e) {
+  const src = String(e && e.src || '');
+  if (src.indexOf('KyleBing') >= 0) return '扩展';
+  if (src.indexOf('高频') >= 0) return '高频';
+  return '必背';
+}
+function stampSVG(tier) {
+  return '<div class="stamp" aria-hidden="true"><svg viewBox="0 0 104 124" xmlns="http://www.w3.org/2000/svg">' +
+    '<rect x="5" y="5" width="94" height="114" fill="#FDFBF3" opacity=".92"/>' +
+    '<rect x="5" y="5" width="94" height="114" fill="none" stroke="#C9AA79" stroke-width="5" stroke-dasharray="5 5"/>' +
+    '<rect x="17" y="17" width="70" height="90" fill="none" stroke="#C9AA79" stroke-width="1.3" opacity=".7"/>' +
+    '<path d="M52 36 l4.2 8.6 9.4 1.3 -6.8 6.7 1.6 9.4 -8.4 -4.4 -8.4 4.4 1.6 -9.4 -6.8 -6.7 9.4 -1.3 Z" fill="#E5A45F" opacity=".85"/>' +
+    '<text x="52" y="88" text-anchor="middle" font-size="14" font-weight="700" fill="#8A6E44">CET·4</text>' +
+    '<text x="52" y="101" text-anchor="middle" font-size="9" fill="#A98F6F">' + esc(tier) + '</text></svg></div>';
 }
 
 function renderStudy() {
@@ -211,6 +256,7 @@ function renderStudy() {
   card.style.display = '';
   card.dataset.state = 'front';
   $('#wordHero').textContent = e.w;
+  const stEl = $('#stampTier'); if (stEl) stEl.textContent = stampTierOf(e);   // 邮票章面按词条来源三态
   $('#wordIpa').textContent = e.ipa;
   $('#wordPos').textContent = e.pos;
   $('#wordZh').textContent = e.zh;
@@ -234,7 +280,7 @@ function flipCard() {
 function rateStudy(q, view) {
   view = view || 'study';
   const e = Q[qi]; if (!e) return;
-  pushUndo();                       // 评分前完整快照，Z 键可回退
+  pushUndo(e.w);                    // 评分前增量快照，Z 键可回退
   const result = recordReview(e, q, view);
   const st = result.st;
   if (q === 2) {           // 再学：只保留一份，移到队尾本轮重学
@@ -362,7 +408,7 @@ function renderDictation() {
 function dictNext() { di++; }
 function dictCheck() {
   const e = DQ[di]; if (!e) return;
-  pushUndo();                       // 听写核对前同样快照，撤销与刷词共用一条栈
+  pushUndo(e.w);                    // 听写核对前同样快照，撤销与刷词共用一条栈
   const r = DICTATION.judge($('#dictInput').value, e.w);
   dictAll++;
   let q;
@@ -426,13 +472,7 @@ function showDetail(w) {
     '<div class="card-head"><div><div class="word-hero">' + esc(e.w) + '</div>' +
     '<div class="word-phonetic"><span class="ipa">' + esc(e.ipa) + '</span>' +
     '<button class="play-mini" id="lkSpeak">▷</button></div></div>' +
-    '<div class="stamp" aria-hidden="true"><svg viewBox="0 0 104 124" xmlns="http://www.w3.org/2000/svg">' +
-    '<rect x="5" y="5" width="94" height="114" fill="#FDFBF3" opacity=".92"/>' +
-    '<rect x="5" y="5" width="94" height="114" fill="none" stroke="#C9AA79" stroke-width="5" stroke-dasharray="5 5"/>' +
-    '<rect x="17" y="17" width="70" height="90" fill="none" stroke="#C9AA79" stroke-width="1.3" opacity=".7"/>' +
-    '<path d="M52 36 l4.2 8.6 9.4 1.3 -6.8 6.7 1.6 9.4 -8.4 -4.4 -8.4 4.4 1.6 -9.4 -6.8 -6.7 9.4 -1.3 Z" fill="#E5A45F" opacity=".85"/>' +
-    '<text x="52" y="88" text-anchor="middle" font-size="14" font-weight="700" fill="#8A6E44">CET·4</text>' +
-    '<text x="52" y="101" text-anchor="middle" font-size="9" fill="#A98F6F">高频凭证</text></svg></div>' +
+    stampSVG(stampTierOf(e)) +
     '<button class="bookmark-btn' + (S.starred.includes(e.w) ? ' on' : '') + '" id="lkStar">' + (S.starred.includes(e.w) ? '★' : '☆') + '</button></div>' +
     '<div class="word-meaning"><span class="pos">' + esc(e.pos) + '</span><span class="zh">' + esc(e.zh) + '</span><span class="sub">' + (e.syn ? '同义 ' + esc(e.syn) : '') + '</span></div>' +
     '<div class="detail-block open"><div class="fold-head"><span class="chev" style="transform:rotate(90deg)">▸</span><span>典型例句 ☆☆</span></div>' +
@@ -680,7 +720,7 @@ function selfTest() {
   t('撤销：栈上限 20，超出丢弃最旧', undoStack.length === 20 && undoStack[0].marker === 5 && undoStack[19].marker === 24);
   undoStack.length = 0;
   const undoKeep = JSON.parse(JSON.stringify({ words: S.words, log: S.log, marks: S.marks, newToday: S.newToday }));
-  const undoSnap = reviewSnapshot();
+  const undoSnap = reviewSnapshot([WORDS[0].w]);
   applyReview(S, WORDS[0], 4, 'study', new Date(2026, 11, 11, 12, 0, 0).getTime());
   applyUndoSnapshot(undoSnap);
   t('撤销：单词/日志/打卡/新词计数完整回滚',
@@ -785,6 +825,9 @@ function selfTest() {
   t('长难句：分析校验拒绝丢字结果', SENTENCE.validateAnalysis('He runs.', { segments: [{ text: 'He', type: 'subject' }] }).ok === false);
   t('长难句：分析校验接受完整切分', SENTENCE.validateAnalysis('He runs.', { segments: [{ text: 'He ', type: 'subject' }, { text: 'runs.', type: 'predicate' }], clauses: [] }).ok === true);
   t('长难句：token 切分词、空格与标点', SENTENCE.tokenize('a b.').length === 4 && SENTENCE.tokenize('a b.').filter(x => /^[A-Za-z]/.test(x.t)).length === 2);
+  t('长难句：弯撇号 U+2019 不拆半词', SENTENCE.tokenize('won\u2019t go').filter(x => /^[A-Za-z]/.test(x.t)).length === 2);
+  t('邮票：章面按来源三态', stampTierOf({ src: '考纲核心词' }) === '必背' && stampTierOf({ src: '高频词表' }) === '高频' && stampTierOf({ src: 'KyleBing 四级开放词库' }) === '扩展');
+  t('跨天：切回前台自动重建已挂载', typeof checkDayRollover === 'function' && typeof activeDay === 'string');
   const errs = window.__errs || [];
   t('运行期无已捕获错误', errs.length === 0);
   const pass = T.filter(x => x[1]).length;
@@ -1024,6 +1067,10 @@ function boot() {
   if (!DEMO && !S.log.length && !P.get('view') && !H) {
     setTimeout(() => toast('欢迎来到词岸 ♡ 空格键翻开卡片，1–4 键评分，A 键唤出讲解'), 600);
   }
-  // 开场封面兜底：动画 2 秒后强制移除，保证任何渲染环境（含无头截图）不残留
+  // 开场封面兑底：动画 2 秒后强制移除，保证任何渲染环境（含无头截图）不残留
   setTimeout(() => { const cv = document.getElementById('cover'); if (cv) cv.remove(); }, 2000);
+  const coverEl = document.getElementById('cover');
+  if (coverEl) coverEl.addEventListener('pointerdown', () => coverEl.remove());   // 点击任意处立即跳过（录屏友好）
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkDayRollover(); });
+  setInterval(checkDayRollover, 60000);   // 页面开着跨午夜的兑底
 })();

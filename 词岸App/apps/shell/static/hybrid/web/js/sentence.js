@@ -95,10 +95,12 @@ const SENTENCE = (() => {
     return { ok: true };
   }
 
-  /* ---- token 切分：连续字母数字词 / 其他字符（标点、空格各成一个 token） ---- */
+  /* ---- token 切分：连续字母数字词（含弯撇号 U+2019，won't 不拆半）/ 其他字符 ---- */
+  const NORM_APOS = /[\u2019\u2018]/g;
+  const normWord = s => String(s == null ? '' : s).replace(NORM_APOS, "'");
   function tokenize(text) {
     const out = [];
-    const re = /[A-Za-z0-9'-]+|\s+|[^\sA-Za-z0-9']+/g;
+    const re = /[A-Za-z0-9'\u2019-]+|\s+|[^\sA-Za-z0-9'\u2019-]+/g;
     let m, idx = 0;
     while ((m = re.exec(text)) !== null) {
       out.push({ t: m[0], start: idx, end: idx + m[0].length });
@@ -230,6 +232,10 @@ const SENTENCE = (() => {
     renderMeta();
   }
 
+  /* ---- AI 结果虚词过滤：短于 4 字母或常见虚词不进难点词（不挤占真难点） ---- */
+  const STOPWORDS = /^(the|is|are|was|were|be|been|being|and|but|or|nor|for|not|no|it|its|this|that|these|those|he|she|they|them|his|her|their|with|from|into|onto|of|to|in|on|at|by|as|so|if|then|than|there|here|will|would|can|could|may|might|must|shall|should|do|does|did|done|have|has|had|you|your|yours|we|our|us|i|me|my|who|whom|which|what|when|where|why|how|about|over|under|up|down|out|off|too|very|just|also|both|each|such|some|any|all)$/i;
+  function isStopword(w) { return String(w).length <= 3 || STOPWORDS.test(String(w).trim()); }
+
   function renderGloss(a) {
     const box = $('#sentGloss'); if (!box) return;
     const items = [];
@@ -237,13 +243,13 @@ const SENTENCE = (() => {
     (a && Array.isArray(a.gloss) ? a.gloss : []).forEach(g => {
       if (g && g.w && !seen[g.w.toLowerCase()]) {
         seen[g.w.toLowerCase()] = 1;
-        items.push({ w: g.w, t: g.t || '', pos: g.pos || '', from: 'ai' });
+        if (!isStopword(g.w)) items.push({ w: g.w, t: g.t || '', pos: g.pos || '', from: 'ai' });   // AI 虚词过滤；词库命中不受此限
       }
     });
-    // 本地补充：句中命中词库的词（无 AI 时唯一的难点词来源）
+    // 本地补充：句中命中词库的词（无 AI 时唯一的难点词来源；弯撇号规范化后匹配）
     tokenize(cur.text).forEach(tok => {
       if (!/^[A-Za-z]/.test(tok.t)) return;
-      const w = tok.t.toLowerCase();
+      const w = normWord(tok.t).toLowerCase();
       if (seen[w]) return;
       const e = entryOf(w);
       if (e) { seen[w] = 1; items.push({ w: e.w, t: e.zh, pos: e.pos, from: 'dict' }); }
@@ -349,7 +355,7 @@ const SENTENCE = (() => {
     $('#sentHost').addEventListener('click', ev => {
       const el = ev.target.closest('.stok[data-w]');
       if (!el) return;
-      const e = entryOf(el.dataset.w.toLowerCase());
+      const e = entryOf(normWord(el.dataset.w).toLowerCase());
       if (e) toast(e.w + ' ' + e.pos + ' ' + e.zh + '（点下方 ☆ 收进生词本）');
       else toast('「' + el.dataset.w + '」不在词库中');
     });
