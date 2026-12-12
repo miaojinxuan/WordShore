@@ -38,6 +38,10 @@
       <div class="group-label">学习</div>
       <button class="side-row active" data-view="study"><span class="ic">▤</span>高速刷词<small id="nStudy">0</small></button>
       <button class="side-row" data-view="dictation"><span class="ic">✎</span>听写训练<small id="nDict">0</small></button>
+      <button class="side-row" data-view="reading"><span class="ic">▦</span>阅读训练<small id="nRead">0</small></button>
+      <button class="side-row" data-view="listening"><span class="ic">♪</span>听力训练<small id="nListen">0</small></button>
+      <button class="side-row" data-view="writing"><span class="ic">✍</span>作文翻译<small id="nWrite">0</small></button>
+      <button class="side-row" data-view="exam"><span class="ic">▣</span>整套模考<small id="nExam">0</small></button>
       <button class="side-row" data-view="lookup"><span class="ic">⌕</span>考点速查<small id="nWords">0</small></button>
       <button class="side-row" data-view="sentence"><span class="ic">✂</span>长难句</button>
       <button class="side-row" data-view="stats"><span class="ic">◔</span>学习统计</button>
@@ -54,11 +58,16 @@
       <button class="side-row" id="rowNew"><span class="ic">✦</span>新词<small id="nNew">0</small></button>
       <button class="side-row" id="rowStar"><span class="ic">★</span>生词本<small id="nStar">0</small></button>
       <div class="group-label">工具</div>
+      <button class="side-row" data-view="import"><span class="ic">⇧</span>导入中心</button>
+      <button class="side-row" data-view="notes"><span class="ic">✎</span>学习笔记<small id="nNote">0</small></button>
+      <button class="side-row" data-view="mistakes"><span class="ic">✗</span>错题本<small id="nMistake">0</small></button>
       <button class="side-row" data-view="manage"><span class="ic">⛁</span>数据管理</button>
     </div>
     <div class="side-foot">
-      <svg class="goal-ring" viewBox="0 0 36 36"><circle class="goal-bg" cx="18" cy="18" r="15"></circle><circle class="goal-fg" id="goalFg" cx="18" cy="18" r="15"></circle></svg>
-      <div class="goal-txt">今日目标 <b id="goalNum">0/40</b></div>
+      <button type="button" class="goal-entry" id="goalEntry" title="点击设置每日目标" aria-haspopup="dialog" aria-controls="goalModal">
+        <svg class="goal-ring" viewBox="0 0 36 36"><circle class="goal-bg" cx="18" cy="18" r="15"></circle><circle class="goal-fg" id="goalFg" cx="18" cy="18" r="15"></circle></svg>
+        <span class="goal-txt">今日目标 <b id="goalNum">0/40</b><small class="goal-edit">点击设置 ›</small></span>
+      </button>
       <button class="icon-btn" id="themeBtn" title="切换白日 / 夜读" style="margin-left:auto;border:0;background:transparent">◐</button>
     </div>
   </aside>
@@ -75,6 +84,7 @@
     <div class="stage-head">
       <div class="crumbs" id="crumbs"><b>高速刷词</b></div>
       <div class="top-tools">
+        <button type="button" class="goal-chip" id="goalChip" title="设置每日目标" aria-haspopup="dialog" aria-controls="goalModal">◎ 今日目标 <b id="goalChipNum">0/40</b></button>
         <div class="countdown">距四级考试 <b id="examDays">--</b> 天</div>
         <button class="icon-btn" id="sideBtn" title="折叠文件夹">☰</button>
       </div>
@@ -82,10 +92,17 @@
     <div class="view-seg" id="viewSeg">
       <button class="active" data-view="study">刷词</button>
       <button data-view="dictation">听写</button>
+      <button data-view="reading">阅读</button>
+      <button data-view="listening">听力</button>
+      <button data-view="writing">作文</button>
+      <button data-view="exam">套卷</button>
       <button data-view="lookup">速查</button>
       <button data-view="sentence">难句</button>
       <button data-view="stats">统计</button>
       <button data-view="checkin">打卡</button>
+      <button data-view="import">导入</button>
+      <button data-view="notes">笔记</button>
+      <button data-view="mistakes">错题</button>
     </div>
 
     <!-- 刷词 -->
@@ -107,8 +124,21 @@
           <button data-skin="dot" style="--swatch:radial-gradient(rgba(121,160,108,.45) 1.2px,transparent 1.3px) 0 0/5px 5px,#FDFBF3" title="波点纸"></button>
           <button data-skin="blossom" style="--swatch:linear-gradient(150deg,#FCEFF1,#F6DCE2)" title="樱花纸"></button>
         </div>
+        <div class="quiz-seg" aria-label="题型切换">
+          <button data-qm="flip" class="active">翻卡评分</button>
+          <button data-qm="meaning">看义选词</button>
+          <button data-qm="sound">听音辨词</button>
+          <button data-qm="mist">错词本 <b id="mistCount">0</b></button>
+        </div>
       </div>
+      <!-- 训练专注模式：只给计数与进度，不展示后续词表（词表浏览请用「考点速查」） -->
+      <div class="focus-bar">
+        <span class="focus-left" id="qLeft">本轮剩余 <b>0</b> 张</span>
+        <span class="focus-note">训练中不列词表 · 想浏览请切到「速查」</span>
+      </div>
+      <div class="miss-strip" id="missStrip" hidden></div>
       <div class="stage-scroll">
+        <div class="quiz-box" id="quizBox" style="display:none"></div>
         <article class="word-card" id="wordCard" data-state="front" data-skin="grid">
           <div class="card-head">
             <div>
@@ -173,9 +203,30 @@
           <input class="dict-input" id="dictInput" placeholder="拼写听到的单词…" autocomplete="off" spellcheck="false" />
         </div>
         <div class="dict-session" id="dictSession">本次听写 <b>0</b> 对 / 0</div>
+        <div class="dict-left" id="dictLeft">本轮剩余 <b>0</b> 词</div>
         <div id="dictBanner"></div>
         <div class="dict-tip">Tab 重听 · 回车核对 · 答错自动进入生词本 · 英美拼写视为等同</div>
       </div></div>
+    </section>
+
+    <!-- 阅读 -->
+    <section class="pane" id="pane-reading">
+      <div class="stage-scroll"><div class="exam-wrap" id="readingRoot"></div></div>
+    </section>
+
+    <!-- 听力 -->
+    <section class="pane" id="pane-listening">
+      <div class="stage-scroll"><div class="exam-wrap" id="listeningRoot"></div></div>
+    </section>
+
+    <!-- 作文与翻译 -->
+    <section class="pane" id="pane-writing">
+      <div class="stage-scroll"><div class="exam-wrap" id="writingRoot"></div></div>
+    </section>
+
+    <!-- 整套模考 -->
+    <section class="pane" id="pane-exam">
+      <div class="stage-scroll"><div class="exam-wrap" id="examRoot"></div></div>
     </section>
 
     <!-- 速查 -->
@@ -292,10 +343,13 @@
         </div>
         <div class="m-card">
           <h3>学习设置</h3>
-          <p>按自己的节奏调整每日任务量与考试日期，保存后立即生效。</p>
-          <div class="m-field"><span>每日新词</span><input type="number" id="inpNew" min="1" max="80" /></div>
-          <div class="m-field"><span>每日目标（含复习）</span><input type="number" id="inpTarget" min="5" max="200" /></div>
+          <p>调整考试日期、调度策略与答题偏好，保存后立即生效；每日任务量点侧边栏底部「今日目标」在弹窗里设计。</p>
           <div class="m-field"><span>考试日期</span><input type="date" id="inpExam" /></div>
+          <div class="m-field"><span>调度策略</span><select id="inpStrategy"><option value="sm2">SM-2（默认）</option><option value="fsrs">FSRS（可选）</option></select></div>
+          <div class="m-field"><span>目标记忆率（FSRS）</span><input type="number" id="inpRetention" min="0.8" max="0.97" step="0.01" /></div>
+          <div class="m-field"><span>熟词过滤</span><input type="checkbox" id="inpFilter" /></div>
+          <div class="m-field"><span>过滤阈值（掌握度）</span><input type="number" id="inpFilterTh" min="0.5" max="1" step="0.05" /></div>
+          <div class="m-field"><span>答题音效</span><input type="checkbox" id="inpSound" /></div>
         </div>
         <div class="m-card">
           <h3>重置数据</h3>
@@ -303,6 +357,21 @@
           <div class="m-row"><button class="btn btn-secondary" id="btnReset" style="color:#A8576F;border-color:rgba(224,128,143,.5)">⟲ 重置全部数据</button></div>
         </div>
       </div></div>
+    </section>
+
+    <!-- 导入中心 -->
+    <section class="pane" id="pane-import">
+      <div class="stage-scroll"><div class="exam-wrap" id="importRoot"></div></div>
+    </section>
+
+    <!-- 学习笔记 -->
+    <section class="pane" id="pane-notes">
+      <div class="stage-scroll"><div class="exam-wrap" id="notesRoot"></div></div>
+    </section>
+
+    <!-- 错题本 -->
+    <section class="pane" id="pane-mistakes">
+      <div class="stage-scroll"><div class="exam-wrap" id="mistakesRoot"></div></div>
     </section>
 
     <!-- 抱星小熊 -->
@@ -335,18 +404,68 @@
       <div class="dw-input"><input id="dwInput" placeholder="问点什么…" /><button class="send" id="dwSend">↑</button></div>
     </aside>
 
+    <div class="fx-layer" id="fxLayer" aria-live="polite"></div>
     <div class="toast" id="toast"></div>
   </main>
+</div>
+
+<!-- ===== 每日目标设置弹窗（入口：侧边栏底部「今日目标」；窄屏/折叠时为顶栏胶囊） ===== -->
+<div class="modal-mask" id="goalModal" aria-hidden="true">
+  <div class="modal" id="goalModalBox" role="dialog" aria-modal="true" aria-labelledby="goalModalTitle">
+    <div class="modal-head">
+      <h3 id="goalModalTitle">今日目标设置</h3>
+      <button type="button" class="icon-btn" id="goalModalClose" title="关闭（Esc）" style="margin-left:auto;border:0;background:transparent">✕</button>
+    </div>
+    <div class="modal-body">
+      <p class="modal-sub">自己设计每天学多少：总量 / 分量 / 时间三种模式，可一键套预设、周末减负，或只改今天。改动立即生效。参考 Anki 每日限额与 Easy Days、百词斩新词滑块与复习倍率。</p>
+      <div class="goal-seg" id="goalSeg">
+        <button type="button" data-gm="total">总量</button>
+        <button type="button" data-gm="split">分量</button>
+        <button type="button" data-gm="time">时间</button>
+      </div>
+      <div class="goal-presets" id="goalPresets">
+        <button type="button" data-preset="light">轻量 10+20</button>
+        <button type="button" data-preset="standard">标准 20+36</button>
+        <button type="button" data-preset="sprint">冲刺 40+80</button>
+        <button type="button" data-preset="review">复习为主 5+150</button>
+      </div>
+      <div class="m-field"><span>每日新词</span><input type="number" id="inpNew" min="1" max="80" /></div>
+      <div class="m-field" id="goalTotalRow"><span>每日目标（含复习）</span><input type="number" id="inpTarget" min="5" max="200" /></div>
+      <div class="m-field" id="goalSplitRow"><span>每日复习上限</span><input type="number" id="inpReviewCap" min="0" max="500" /></div>
+      <div id="goalTimeRows">
+        <div class="m-field"><span>每日学习时长（分钟）</span><input type="number" id="inpMinutes" min="5" max="180" /></div>
+        <div class="m-field"><span>平均每词耗时（秒）</span><input type="number" id="inpPace" min="5" max="120" /></div>
+      </div>
+      <div class="m-field"><span>周末减负</span><input type="checkbox" id="inpWeekend" /></div>
+      <div class="m-field"><span>周末倍率</span><select id="inpWeekendFactor"><option value="0.5">×0.5（减半）</option><option value="0.75">×0.75</option><option value="1">×1（不变）</option><option value="1.5">×1.5（加量）</option></select></div>
+      <div class="m-field"><span>今日临时目标（次）</span><input type="number" id="inpTodayOnly" min="0" max="500" placeholder="留空＝不启用" /></div>
+      <div class="m-row">
+        <button type="button" class="btn btn-secondary" id="btnGoalPlan">按考期建议新词量</button>
+        <button type="button" class="btn btn-secondary" id="btnTodayClear">清除今日临时</button>
+      </div>
+      <div class="goal-preview" id="goalPreview"></div>
+      <div class="goal-warn" id="goalWarn" style="display:none"></div>
+      <div class="goal-warn" id="goalHidden" style="display:none"></div>
+      <p class="modal-note">稳态提示：长期每天学 N 个新词，到期复习量会涨到约 N×10（Anki 手册口径）。分量模式的复习上限只约束当天队列，不改写已排好的间隔；被挡下的词明天优先补上。</p>
+    </div>
+    <div class="modal-foot">
+      <span class="modal-hint">改动即时保存 · Esc 或点空白处关闭</span>
+      <button type="button" class="btn btn-primary" id="goalModalDone">完成</button>
+    </div>
+  </div>
 </div>
 
 <script src="https://unpkg.com/@dcloudio/uni-webview-js@1.5.2/uni.webview.1.5.2.js"></script>
 <script src="cloud.js"></script>
 <script src="data/words.js"></script>
+<script src="data/exam-bank.js"></script>
 <script src="js/scheduler.js"></script>
 <script src="js/dictation.js"></script>
 <script src="js/stats.js"></script>
 <script src="js/ai.js"></script>
 <script src="js/sentence.js"></script>
+<script src="js/exam.js"></script>
+<script src="js/exam-ui.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

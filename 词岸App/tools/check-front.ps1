@@ -1,4 +1,4 @@
-﻿# 词岸前端回归：cloud.js 一致性 + 内嵌自检 + 七视图 + 关键元素
+﻿# 词岸前端回归：cloud.js 一致性 + 内嵌自检 + 十四视图 + 关键元素（R9 前为七视图）
 # 在任意目录执行均可；输出仅写入项目 .temp/，不修改学习数据。
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
@@ -60,17 +60,24 @@ if ($h -match '自检 (\d+)/(\d+) 通过') {
   if ($bad.Count) { Write-Host '  失败项：'; $bad | ForEach-Object { Write-Host ('    ✗ ' + $_.Groups[1].Value) } }
 } else { $fail++; Write-Host '  FAIL  未找到自检结果标记（selfTest 未执行或抛错）' }
 
-Write-Host '=== 3) 七视图（hash 路由切换 + 关键内容） ==='
+Write-Host '=== 3) 十四视图（hash 路由切换 + 关键内容；R9 前为七视图） ==='
 $views = @{
   study      = @('翻开看释义', '今日队列', '撤销评分')
   dictation  = @('听单词发音', '拼写听到的单词')
+  reading    = @('阅读训练', '不是官方真题原卷', '提交并看结果')
+  listening  = @('听力训练', '本样例题库无音频', '播放材料')
+  writing    = @('作文与翻译', '非 AI 自动批改', '保存草稿')
+  exam       = @('整套模考', '开始模考', '整卷时长')
   lookup     = @('搜单词', '共 1000 词')
   sentence   = @('长难句精析', 'AI 拆解成分', '词库精选长句')
   stats      = @('学习统计', '近 12 周复习热力图')
   checkin    = @('打卡日历')
+  import     = @('导入中心', '题库 JSON', '单词本')
+  notes      = @('学习笔记', '自由笔记', '新建笔记')
+  mistakes   = @('错题本', '连续答对 2 次毕业', '重练错题')
   manage     = @('数据备份', '重置全部数据')
 }
-foreach ($v in @('study', 'dictation', 'lookup', 'sentence', 'stats', 'checkin', 'manage')) {
+foreach ($v in @('study', 'dictation', 'reading', 'listening', 'writing', 'exam', 'lookup', 'sentence', 'stats', 'checkin', 'import', 'notes', 'mistakes', 'manage')) {
   $hv = Dump-Dom $v ("view-$v.html")
   Check ("视图 $v 已激活（pane active）") ($hv -match ('class="pane active" id="pane-' + $v + '"'))
   foreach ($needle in $views[$v]) { Check ("视图 $v 含「$needle」") ($hv -match [regex]::Escape($needle)) }

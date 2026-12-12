@@ -56,6 +56,10 @@ body{color:var(--ink)}
 /* ===== 三栏栅格 ===== */
 #app{position:relative;z-index:1;display:grid;grid-template-columns:240px 300px 1fr;gap:16px;padding:16px;height:100vh;transition:grid-template-columns .22s ease}
 #app.sidebar-closed{grid-template-columns:0 300px 1fr}
+/* 训练专注模式：刷词/听写整体隐藏中栏词表，右栏占满（保留 DOM，仅不呈现） */
+#app.focus-mode{grid-template-columns:240px 1fr}
+#app.focus-mode.sidebar-closed{grid-template-columns:0 1fr}
+#app.focus-mode #queue{display:none}
 .panel{border-radius:12px;border:1px solid var(--rim);box-shadow:var(--panel-shadow);overflow:hidden}
 
 /* ===== 左栏：牛皮纸文件夹 ===== */
@@ -104,6 +108,36 @@ body{color:var(--ink)}
 .qrow strong{font-size:14px;font-weight:600;display:block;font-family:Georgia,"Times New Roman",serif}
 .qrow small{font-size:11px;color:var(--ink-2);display:block;margin-top:1px}
 .q-empty{margin:18px 14px;padding:16px;border:1.6px dashed var(--hairline);border-radius:12px;background:rgba(140,110,70,.05);font-size:12px;color:var(--ink-2);text-align:center;line-height:1.8}
+
+/* ---- 训练专注模式：只留计数与进度，不列词表（Anki 概览只给三类计数 / qwerty-learner 只给当前词） ---- */
+.focus-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 24px 0}
+/* 新增组件文字一律达 WCAG AA 正文（4.5）：--ink-3 在纸面上仅约 2.7，属全站既有口径（.crumbs 同病，另入队列），
+   故本轮新增元素改用更深的专用值，不改全局令牌、不波及既有组件。 */
+.focus-left{font-size:11.5px;color:#7A5C3D;font-variant-numeric:tabular-nums}
+.focus-left b{font-size:13px;color:var(--ink)}
+.focus-note{font-size:10.5px;color:#7A5C3D;letter-spacing:.02em}
+.dict-left{margin-top:6px;font-size:11.5px;color:#7A5C3D;font-variant-numeric:tabular-nums}
+.dict-left b{font-size:13px;color:var(--ink)}
+/* 上一张失分反馈条：过卡不阻塞，正确答案仍可读 */
+.miss-strip{display:flex;align-items:center;gap:9px;margin:10px 24px 0;padding:9px 12px;border-radius:10px;
+  border:1px dashed var(--rim);background:rgba(140,110,70,.06);font-size:12px;color:var(--ink);line-height:1.6}
+.miss-strip[hidden]{display:none}
+.miss-strip .miss-mark{flex:none;font-weight:700;color:#A8434F}
+.miss-strip b{font-family:Georgia,"Times New Roman",serif;font-size:14px;color:var(--ink)}
+.miss-strip em{font-style:normal;color:#7A5C3D}
+.miss-strip .miss-x{margin-left:auto;flex:none;border:0;background:transparent;color:#7A5C3D;cursor:pointer;font:inherit;font-size:15px;line-height:1;padding:0 4px}
+.miss-strip .miss-x:hover{color:var(--ink)}
+/* 夜读作用域覆盖：只兼顾本轮新增元素，不擅自改全站色板（预存缺陷仍在待办队列） */
+[data-theme="night"] .focus-left{color:#C9B79C}
+[data-theme="night"] .focus-left b{color:#F2E6D2}
+[data-theme="night"] .focus-note,[data-theme="night"] .dict-left{color:#C9B79C}
+[data-theme="night"] .dict-left b{color:#D8C7AE}
+[data-theme="night"] .miss-strip{background:rgba(255,240,220,.07);border-color:#6B563C;color:#D8C7AE}
+[data-theme="night"] .miss-strip b{color:#F2E6D2}
+[data-theme="night"] .miss-strip em{color:#C9B79C}
+[data-theme="night"] .miss-strip .miss-mark{color:#E8A0A8}
+[data-theme="night"] .miss-strip .miss-x{color:#C9B79C}
+[data-theme="night"] .miss-strip .miss-x:hover{color:#F2E6D2}
 
 /* ===== 右栏：学习舞台 ===== */
 #stage{position:relative;display:flex;flex-direction:column;min-width:0;background:var(--paper)}
@@ -319,7 +353,7 @@ body{color:var(--ink)}
 .plan-item .pd b{color:var(--ink)}
 
 /* ===== 数据管理页 ===== */
-.manage-wrap{max-width:820px;margin:0 auto;padding:22px 24px 40px;width:100%;position:relative;z-index:1;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+.manage-wrap{max-width:820px;margin:0 auto;padding:22px 24px 40px;width:100%;position:relative;z-index:1;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;align-items:start}
 .m-card{padding:18px;border-radius:12px;background:var(--paper-3);border:1px solid var(--hairline);box-shadow:0 8px 18px -10px rgba(110,80,45,.3)}
 .m-card h3{font-size:14px;font-weight:700;margin-bottom:6px;color:var(--ink-2)}
 .m-card p{font-size:11.5px;color:var(--ink-3);line-height:1.7;margin-bottom:12px}
@@ -376,7 +410,7 @@ body{color:var(--ink)}
 ::-webkit-scrollbar{width:8px;height:8px}
 ::-webkit-scrollbar-thumb{background:rgba(140,110,70,.25);border-radius:99px}
 ::-webkit-scrollbar-track{background:transparent}
-@media (max-width:1000px){#app{grid-template-columns:0 290px 1fr}#sidebar{display:none}}
+@media (max-width:1000px){#app{grid-template-columns:0 290px 1fr}#sidebar{display:none}#app.focus-mode{grid-template-columns:1fr}}
 @media (max-width:800px){
   html,body{overflow:auto;height:auto}
   #app{display:flex;flex-direction:column;height:auto}
@@ -516,3 +550,237 @@ body{color:var(--ink)}
 .s-chip:nth-child(even){transform:rotate(.6deg)}
 .s-chip:hover{background:#fff}
 .s-chip.active{background:var(--pink-soft);border-color:rgba(212,130,158,.55);color:#A8576F;font-weight:700}
+
+/* ============================================================
+ * 功能优化 P0/P1：题型切换条 · 答题区 · 即时反馈层 · 学习设置控件
+ * ============================================================ */
+.quiz-seg{display:inline-flex;gap:2px;padding:3px;border-radius:99px;background:var(--paper-3);border:1px solid var(--hairline);box-shadow:0 3px 8px rgba(110,80,45,.14)}
+.quiz-seg button{border:0;background:transparent;padding:5px 12px;border-radius:99px;font-size:11.5px;color:var(--ink-2);cursor:pointer;font-family:inherit;transition:background .15s,color .15s}
+.quiz-seg button:hover{background:var(--pink-soft)}
+.quiz-seg button.active{background:var(--pink-deep);color:#FFF7F0;font-weight:700}
+.quiz-seg button b{font-size:10.5px;opacity:.85;margin-left:2px}
+.quiz-box{align-self:center;width:100%;box-sizing:border-box;max-width:640px;margin:18px auto;padding:22px;border-radius:12px;background:var(--paper-3);border:1px solid var(--hairline);box-shadow:0 8px 18px -10px rgba(110,80,45,.3)}
+.quiz-prompt{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--ink-2);margin-bottom:14px}
+.quiz-word{font-size:26px;color:var(--ink);letter-spacing:.02em}
+.quiz-opts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.quiz-opt{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:10px;border:1.4px solid var(--rim);background:var(--paper);color:var(--ink);font-size:13.5px;font-family:inherit;cursor:pointer;text-align:left;transition:transform .15s,border-color .15s,background .15s}
+.quiz-opt:hover{transform:translateY(-1px);border-color:var(--pink)}
+.quiz-opt i{flex:0 0 auto;width:20px;height:20px;border-radius:6px;border:1px dashed var(--rim);font-style:normal;font-size:11px;display:inline-flex;align-items:center;justify-content:center;color:var(--ink-3)}
+.quiz-opt.right{border-color:var(--green);background:var(--green-soft)}
+.quiz-opt.wrong{border-color:var(--red);background:rgba(224,128,143,.14);opacity:.75}
+.quiz-opt:disabled{cursor:not-allowed}
+.quiz-hint{min-height:20px;margin-top:12px;font-size:12px;color:var(--ink-3)}
+.fx-layer{position:fixed;top:110px;left:50%;transform:translateX(-50%);z-index:59;pointer-events:none}
+.fx-banner{padding:8px 18px;border-radius:10px;font-size:13px;font-weight:700;border:1px solid var(--hairline);background:var(--paper-3);box-shadow:var(--shadow);animation:fx-in .22s ease-out}
+.fx-banner.fx-good{color:var(--green);border-color:var(--green)}
+.fx-banner.fx-bad{color:var(--pink-deep);border-color:var(--pink)}
+@keyframes fx-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:translateY(0)}}
+.word-card.fx-good{animation:fx-pulse-good .5s ease-out}
+.word-card.fx-bad{animation:fx-shake .4s ease-out}
+@keyframes fx-pulse-good{0%{box-shadow:0 0 0 0 var(--green-soft)}100%{box-shadow:0 0 0 14px rgba(124,165,108,0)}}
+@keyframes fx-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+.m-field select{width:150px;height:32px;padding:0 8px;border-radius:8px;border:1.4px solid var(--rim);background:#FEF9EC;color:var(--ink);font-size:12.5px;font-family:inherit;outline:none}
+.m-field select:focus{border-color:var(--pink);box-shadow:0 0 0 3px var(--pink-soft)}
+.m-field select:disabled{opacity:.55;cursor:not-allowed}
+.m-field input[type="checkbox"]{width:18px;height:18px;accent-color:var(--pink-deep);cursor:pointer}
+@media (prefers-reduced-motion:reduce){
+  .fx-banner,.word-card.fx-good,.word-card.fx-bad{animation:none}
+  .quiz-opt,.quiz-seg button,.goal-seg button,.goal-presets button{transition:none}
+  .modal-mask.open{animation:none}
+  .goal-entry,.goal-chip{transition:none}
+}
+@media (max-width:760px){
+  .component-bar{flex-wrap:wrap}
+  .quiz-opts{grid-template-columns:1fr}
+  .goal-presets{gap:5px}
+}
+
+/* ============================================================
+ * 功能优化 P2：每日目标设计器（模式切换 · 预设 · 实时预览 · 顺延提示）
+ * ============================================================ */
+.goal-seg{display:inline-flex;gap:2px;padding:3px;margin-bottom:10px;border-radius:99px;background:var(--paper);border:1px solid var(--hairline)}
+.goal-seg button{border:0;background:transparent;padding:5px 14px;border-radius:99px;font-size:11.5px;color:var(--ink-2);cursor:pointer;font-family:inherit;transition:background .15s,color .15s}
+.goal-seg button:hover{background:var(--pink-soft)}
+.goal-seg button.active{background:var(--pink-deep);color:#FFF7F0;font-weight:700}
+.goal-seg button:focus-visible,.goal-presets button:focus-visible{outline:2px solid var(--pink);outline-offset:2px}
+.goal-presets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:4px}
+.goal-presets button{padding:5px 10px;border-radius:99px;border:1px dashed var(--rim);background:transparent;font-size:11px;color:var(--ink-2);cursor:pointer;font-family:inherit;transition:border-color .15s,background .15s}
+.goal-presets button:hover{border-color:var(--pink);background:var(--pink-soft)}
+.goal-presets button.active{border-style:solid;border-color:var(--pink-deep);background:var(--pink-soft);color:#A8576F;font-weight:700}
+.goal-preview{margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--paper);border:1px solid var(--hairline);font-size:12px;line-height:1.7;color:var(--ink-2)}
+.goal-warn{margin-top:8px;padding:9px 12px;border-radius:10px;border:1px dashed rgba(212,130,158,.55);background:var(--pink-soft);font-size:11.5px;line-height:1.7;color:#A8576F}
+.queue-note{margin:8px 0 4px;padding:7px 10px;border-radius:8px;border:1px dashed var(--rim);font-size:11px;color:var(--ink-3);line-height:1.6}
+.m-field input::placeholder{color:var(--ink-3);opacity:.75;font-size:11px}
+
+/* ============================================================
+ * 每日目标入口与设置弹窗（侧边栏底部「今日目标」→ modal）
+ * 数据管理页不再展示设计器；窄屏（≤1000px 侧栏隐藏）与侧栏折叠时改用顶栏胶囊入口
+ * ============================================================ */
+.goal-entry{display:flex;align-items:center;gap:9px;flex:1;min-width:0;padding:4px 6px;border:0;border-radius:9px;background:transparent;font-family:inherit;text-align:left;cursor:pointer;transition:background .15s}
+.goal-entry:hover{background:rgba(120,88,50,.12)}
+.goal-entry:focus-visible{outline:2px solid var(--pink);outline-offset:2px}
+.goal-edit{display:block;margin-top:1px;font-size:9.5px;color:#9B7E52;letter-spacing:.06em}
+.goal-chip{display:none;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:99px;border:1px dashed var(--rim);background:var(--paper-3);color:var(--ink-2);font-size:11.5px;font-family:inherit;cursor:pointer;transition:border-color .15s,background .15s}
+.goal-chip:hover{border-color:var(--pink);background:var(--pink-soft)}
+.goal-chip b{color:var(--ink);font-variant-numeric:tabular-nums}
+#app.sidebar-closed .goal-chip{display:inline-flex}
+.modal-mask{position:fixed;inset:0;z-index:56;display:none;align-items:center;justify-content:center;padding:20px;background:rgba(58,40,24,.44)}
+.modal-mask.open{display:flex;animation:gmFade .18s ease both}
+@keyframes gmFade{from{opacity:0}to{opacity:1}}
+.modal{display:flex;flex-direction:column;width:min(560px,100%);max-height:min(86vh,780px);background:var(--paper-3);border:1px solid var(--rim);border-radius:14px;box-shadow:0 26px 60px -20px rgba(60,40,20,.6);overflow:hidden}
+.modal-head{display:flex;align-items:center;gap:10px;padding:13px 18px;border-bottom:1.5px dashed var(--hairline)}
+.modal-head h3{font-size:15px;font-weight:700;letter-spacing:.08em;color:var(--ink-2)}
+.modal-body{padding:14px 18px 4px;overflow-y:auto}
+.modal-sub{font-size:11.5px;color:var(--ink-3);line-height:1.7;margin-bottom:12px}
+.modal-note{font-size:11px;color:var(--ink-3);line-height:1.7;margin:10px 0 12px}
+.modal-foot{display:flex;align-items:center;gap:10px;padding:12px 18px;border-top:1.5px dashed var(--hairline);background:var(--paper)}
+.modal-hint{font-size:10.5px;color:var(--ink-3)}
+.modal-foot .btn{margin-left:auto}
+body.modal-open{overflow:hidden}
+@media (max-width:1000px){.goal-chip{display:inline-flex}}
+@media (max-width:760px){
+  .modal-mask{padding:0;align-items:flex-end}
+  .modal{width:100%;max-height:92vh;border-radius:14px 14px 0 0}
+  .modal-body{padding:12px 14px 4px}
+  .modal-head,.modal-foot{padding-left:14px;padding-right:14px}
+}
+
+/* 夜读模式下的弹窗与入口可读性（作用域限定，不改全站配色）
+ * 说明：[data-theme="night"] 未重定义 paper/ink/rim 等变量，属预存缺陷，
+ * 会让 .m-card/.drawer/.quiz-box 等纸面在夜读下透明；此处仅为本轮新增组件补齐。 */
+[data-theme="night"] .modal{
+  --paper:#33261A;--paper-2:#3A2C1D;--paper-3:#413222;
+  --kraft-1:#5A452C;--kraft-2:#6B5335;--kraft-line:#7A6040;
+  --ink:#F0E2C8;--ink-2:#D6C3A2;--ink-3:#BBA689;
+  --line:rgba(255,220,170,.22);--hairline:rgba(255,220,170,.16);--rim:rgba(255,220,170,.28);
+  --pink:#E8A0B4;--pink-soft:rgba(232,160,180,.22);--pink-deep:#F0B9C8;
+  --green:#9CC48A;--green-soft:rgba(156,196,138,.2);
+  --orange:#F0B878;--orange-soft:rgba(240,184,120,.2);
+  --blue:#9FC0D6;--blue-soft:rgba(159,192,214,.2);
+  --purple:#C3AEDD;--purple-soft:rgba(195,174,221,.2);
+  --red:#F09AA6;
+  box-shadow:0 26px 60px -18px rgba(0,0,0,.72);
+}
+[data-theme="night"] .modal-mask{background:rgba(12,7,2,.6)}
+/* 弹窗内控件底色为硬编码浅米色，夜读下需一并压暗，否则浅字压浅底不可读 */
+[data-theme="night"] .modal .m-field input,
+[data-theme="night"] .modal .m-field select{background:#2A1F14;border-color:var(--rim)}
+[data-theme="night"] .modal .goal-warn{color:#F0B9C8}
+[data-theme="night"] .modal .goal-presets button.active{color:#F0B9C8}
+[data-theme="night"] .modal .goal-seg button.active{color:#3A2A1B}
+[data-theme="night"] .goal-chip{
+  --paper-3:#413222;--ink:#F0E2C8;--ink-2:#D6C3A2;
+  --rim:rgba(255,220,170,.28);--pink-soft:rgba(232,160,180,.22);
+}
+[data-theme="night"] .goal-entry:hover{background:rgba(255,214,150,.12)}
+[data-theme="night"] .goal-edit{color:#C0A67E}
+
+/* ============================================================
+ * R9：阅读 / 听力 / 作文 / 套卷 / 导入中心 / 笔记 / 错题本
+ * 新组件显式声明纸面与文字色，避免夜读预存变量缺陷扩散到本轮功能。
+ * ============================================================ */
+.view-seg{max-width:calc(100% - 32px);overflow-x:auto;flex-wrap:nowrap;scrollbar-width:thin}
+.view-seg button{flex:0 0 auto}
+.exam-wrap{width:100%;max-width:920px;color:#6B4E33;font-size:13px;line-height:1.7}
+.exam-wrap h2{font-size:21px;line-height:1.4;letter-spacing:.06em;margin:0 0 4px}
+.exam-wrap h3{font-size:16px;line-height:1.5;margin:0 0 10px}
+.exam-wrap h4{font-size:13px;margin:12px 0 6px}
+.exam-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:12px}
+.exam-sub{display:block;color:#7A5C3D;font-size:12px;line-height:1.7;margin:0 0 8px}
+.exam-source{padding:9px 12px;margin-bottom:12px;border:1px dashed #C9B28C;border-radius:8px;background:#F4EBD4;color:#7A5C3D;font-size:11.5px;line-height:1.7}
+.exam-card{display:block;width:100%;box-sizing:border-box;padding:16px 18px;margin-bottom:12px;border:1px solid #D8C7A8;border-radius:9px;background:#FBF5E6;color:#6B4E33;box-shadow:0 5px 14px rgba(100,72,40,.08)}
+.exam-card summary{cursor:pointer;font-weight:700;color:#6B4E33}
+.exam-note{white-space:pre-wrap;word-break:break-word;color:#6B4E33;font-size:13px;line-height:1.85;margin-top:10px}
+.exam-paper{max-width:360px;min-width:220px;height:36px;padding:0 9px;border:1px solid #C9B28C;border-radius:8px;background:#FFFDF6;color:#6B4E33;font-family:inherit;font-size:12px}
+.exam-status{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 2px;margin-bottom:10px;color:#7A5C3D;font-size:12px}
+.exam-clock{color:#A8434F;font-size:15px;font-variant-numeric:tabular-nums}
+.exam-qmeta{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px;color:#7A5C3D;font-size:11.5px}
+.exam-stem{font-size:15px;line-height:1.75;font-weight:700;margin-bottom:14px;white-space:pre-wrap}
+.exam-options{display:grid;grid-template-columns:1fr;gap:8px}
+.exam-opt{display:block;width:100%;padding:10px 12px;border:1px solid #D8C7A8;border-radius:8px;background:#FFFDF6;color:#6B4E33;text-align:left;font-family:inherit;font-size:13px;line-height:1.6;cursor:pointer}
+.exam-opt:hover{border-color:#8A6E4E}
+.exam-opt.selected{border:2px solid #8A6E4E;background:#F1E7D0}
+.exam-opt.correct{border-color:#5F814D;background:#EAF2E3;color:#426B38}
+.exam-opt.wrong{border-color:#A8434F;background:#F9E8E6;color:#A8434F}
+.exam-opt:disabled{cursor:default}
+.exam-blank,.mist-answer{box-sizing:border-box;width:100%;min-height:40px;padding:9px 11px;border:1px solid #C9B28C;border-radius:8px;background:#FFFDF6;color:#6B4E33;font-family:inherit;font-size:14px}
+.exam-actions{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin-top:14px}
+.exam-actions .btn{margin:0}
+.exam-submit-row{display:flex;gap:10px;justify-content:flex-end;margin:4px 0 18px}
+.exam-feedback{margin-top:14px;padding:11px 12px;border-radius:8px;background:#EAF2E3;color:#426B38}
+.exam-feedback.no{background:#F9E8E6;color:#A8434F}
+.exam-feedback p{margin:6px 0}
+.text-btn{display:inline-block;padding:2px 4px;border:0;background:transparent;color:#7A5C3D;font-family:inherit;font-size:12px;text-decoration:underline;cursor:pointer}
+.text-btn.danger{color:#A8434F}
+.exam-kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:12px 0}
+.exam-kpis div{padding:12px;border-top:1px solid #C9B28C;text-align:center}
+.exam-kpis b{display:block;font-size:26px;line-height:1.3}
+.exam-kpis span{color:#7A5C3D;font-size:11px}
+.exam-section-bars{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.exam-section-bars div{display:flex;justify-content:space-between;padding:7px 9px;border-bottom:1px solid #E0D2B8}
+.exam-review{padding:9px 0;border-bottom:1px dashed #D8C7A8}
+.exam-review-line{padding:9px 0;border-bottom:1px dashed #D8C7A8}
+.exam-review-line small{color:#7A5C3D}
+.exam-essay-label{display:block;margin:12px 0 5px;font-weight:700}
+.exam-essay{box-sizing:border-box;width:100%;padding:11px 12px;border:1px solid #C9B28C;border-radius:8px;background:#FFFDF6;color:#6B4E33;font-family:inherit;font-size:13px;line-height:1.75;resize:vertical}
+.exam-tabs{display:inline-flex;gap:3px;padding:3px;margin:0 0 12px;border:1px solid #D8C7A8;border-radius:99px;background:#F4EBD4}
+.exam-tabs button{padding:5px 16px;border:0;border-radius:99px;background:transparent;color:#7A5C3D;font-family:inherit;font-size:12px;cursor:pointer}
+.exam-tabs button.active{background:#6B4E33;color:#FFF9EC;font-weight:700}
+.writing-stats{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:10px;color:#7A5C3D;font-size:12px}
+.writing-stats small{width:100%}
+.self-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:12px}
+.self-row button{padding:5px 12px;border:1px solid #C9B28C;border-radius:99px;background:#FFFDF6;color:#6B4E33;cursor:pointer}
+.self-row button.active{background:#6B4E33;color:#FFF9EC}
+.listen-tools{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin:10px 0}
+.listen-tools label{display:flex;align-items:center;gap:5px;color:#7A5C3D;font-size:12px}
+.listen-tools select{height:30px;border:1px solid #C9B28C;border-radius:7px;background:#FFFDF6;color:#6B4E33}
+.exam-audio{width:100%;margin:10px 0}
+.exam-transcript{margin-top:10px}
+.drop-zone{padding:22px;margin:12px 0;border:2px dashed #C9B28C;border-radius:9px;background:#F4EBD4;text-align:center;color:#7A5C3D}
+.drop-zone.drag{border-color:#8A6E4E;background:#E9DDC2}
+.import-text{box-sizing:border-box;width:100%;padding:11px;border:1px solid #C9B28C;border-radius:8px;background:#FFFDF6;color:#6B4E33;font-family:Consolas,monospace;font-size:12px;line-height:1.6}
+.import-controls{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:12px}
+.import-controls label{display:flex;align-items:center;gap:6px;color:#7A5C3D;font-size:12px}
+.import-controls select{height:32px;border:1px solid #C9B28C;border-radius:7px;background:#FFFDF6;color:#6B4E33}
+.template-row{margin-top:10px;color:#7A5C3D;font-size:12px}
+.import-preview{margin-top:14px;padding-top:12px;border-top:1px dashed #C9B28C}
+.import-preview pre{overflow:auto;padding:10px;background:#F4EBD4;color:#6B4E33;font-size:11px;line-height:1.6}
+.import-warnings{padding-left:20px;color:#A8434F;font-size:12px}
+.note-editor>input,.note-meta input,.note-meta select,.note-search input{box-sizing:border-box;width:100%;padding:9px 10px;border:1px solid #C9B28C;border-radius:8px;background:#FFFDF6;color:#6B4E33;font-family:inherit}
+.note-editor>input{font-weight:700;margin-bottom:8px}
+.note-meta{display:grid;grid-template-columns:150px 1fr;gap:8px;margin-bottom:8px}
+#noteText{box-sizing:border-box;width:100%;padding:10px;border:1px solid #C9B28C;border-radius:8px;background:#FFFDF6;color:#6B4E33;font-family:inherit;line-height:1.7}
+.note-search{margin-bottom:12px}
+.note-item code{display:block;overflow-wrap:anywhere;margin:8px 0;color:#7A5C3D;font-size:11px}
+.note-item p{white-space:pre-wrap}
+.mistake-card .text-btn{margin-top:8px}
+.mistake-card .btn{margin:10px 0 0}
+[data-theme="night"] .exam-wrap{color:#F2E6D2}
+[data-theme="night"] .exam-wrap h3,[data-theme="night"] .exam-card summary{color:#F2E6D2}
+[data-theme="night"] .exam-sub,[data-theme="night"] .exam-source,[data-theme="night"] .exam-status,[data-theme="night"] .exam-qmeta,[data-theme="night"] .exam-kpis span,[data-theme="night"] .exam-review-line small,[data-theme="night"] .writing-stats,[data-theme="night"] .listen-tools label,[data-theme="night"] .import-controls label,[data-theme="night"] .template-row,[data-theme="night"] .note-item code{color:#C9B79C}
+[data-theme="night"] .exam-card{background:#2C241C;border-color:#66513C;color:#F2E6D2;box-shadow:none}
+[data-theme="night"] .exam-source,[data-theme="night"] .drop-zone{background:#33291F;border-color:#745D44}
+[data-theme="night"] .drop-zone{color:#C9B79C}
+[data-theme="night"] .exam-note{color:#F2E6D2}
+[data-theme="night"] .exam-paper,[data-theme="night"] .exam-blank,[data-theme="night"] .mist-answer,[data-theme="night"] .exam-essay,[data-theme="night"] .listen-tools select,[data-theme="night"] .import-text,[data-theme="night"] .import-controls select,[data-theme="night"] .note-editor>input,[data-theme="night"] .note-meta input,[data-theme="night"] .note-meta select,[data-theme="night"] .note-search input,[data-theme="night"] #noteText{background:#211A14;border-color:#745D44;color:#F2E6D2}
+[data-theme="night"] .exam-opt{background:#352B21;border-color:#745D44;color:#F2E6D2}
+[data-theme="night"] .exam-opt.selected{background:#4A3B2B;border-color:#D8C7AE}
+[data-theme="night"] .exam-opt.correct,[data-theme="night"] .exam-feedback{background:#31402A;border-color:#779265;color:#D4E8C8}
+[data-theme="night"] .exam-opt.wrong,[data-theme="night"] .exam-feedback.no{background:#472A2A;border-color:#A96A6A;color:#F2BCC0}
+[data-theme="night"] .exam-clock,[data-theme="night"] .text-btn.danger,[data-theme="night"] .import-warnings{color:#E8A0A8}
+[data-theme="night"] .text-btn{color:#D8C7AE}
+[data-theme="night"] .exam-tabs{background:#33291F;border-color:#66513C}
+[data-theme="night"] .exam-tabs button{color:#C9B79C}
+[data-theme="night"] .exam-tabs button.active,[data-theme="night"] .self-row button.active{background:#D8C7AE;color:#2C241C}
+[data-theme="night"] .self-row button{background:#352B21;border-color:#745D44;color:#F2E6D2}
+[data-theme="night"] .exam-kpis div,[data-theme="night"] .exam-section-bars div,[data-theme="night"] .exam-review,[data-theme="night"] .exam-review-line{border-color:#66513C}
+[data-theme="night"] .import-preview pre{background:#33291F;color:#F2E6D2}
+[data-theme="night"] #pane-reading .btn-secondary,[data-theme="night"] #pane-listening .btn-secondary,[data-theme="night"] #pane-writing .btn-secondary,[data-theme="night"] #pane-exam .btn-secondary,[data-theme="night"] #pane-import .btn-secondary,[data-theme="night"] #pane-notes .btn-secondary,[data-theme="night"] #pane-mistakes .btn-secondary{background:#3A2E22;border-color:#745D44;color:#F2E6D2}
+@media (max-width:760px){
+  .exam-head{flex-direction:column}
+  .exam-paper{width:100%;max-width:none}
+  .exam-kpis{grid-template-columns:1fr}
+  .exam-status{align-items:flex-start;flex-direction:column}
+  .note-meta{grid-template-columns:1fr}
+  .exam-submit-row{justify-content:stretch;flex-wrap:wrap}
+}

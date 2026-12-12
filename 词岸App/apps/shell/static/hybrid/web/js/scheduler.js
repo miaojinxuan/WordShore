@@ -62,6 +62,61 @@ const SM2 = (() => {
   return { schedule, fresh, mastered, mastery, due };
 })();
 
+/** FSRS 可选档位（功能优化方案 P1）：FSRS-5 默认参数的简化实现。
+ *  与 SM-2 共用状态外形（interval/due/reps/learning/lapses），另存 st.fsrs={s,d}；
+ *  SM-2 的 ef 字段不被 FSRS 触碰，切回 SM-2 时从当前间隔继续，两套互不污染。
+ *  简化边界：仅长期记忆分支 + 同日短期分支，不含 FSRS 优化器训练；再学沿用 10 分钟等待不变量。 */
+const FSRS = (() => {
+  const W = [0.40255, 1.18385, 3.173, 15.69105, 7.1949, 0.5345, 1.4604, 0.0046, 1.54575,
+    0.1192, 1.01925, 1.9395, 0.11, 0.29605, 2.2698, 0.2315, 2.9898, 0.51655, 0.6621];
+  const FACTOR = 19 / 81, DECAY = -0.5;
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const initD = g => clamp(W[4] - Math.exp(W[5] * (g - 1)) + 1, 1, 10);
+  /** 遗忘曲线：R = (1 + FACTOR * t/S)^DECAY */
+  function retrievability(elapsedDays, s) { return Math.pow(1 + FACTOR * Math.max(0, elapsedDays) / Math.max(0.1, s), DECAY); }
+  /** 目标记忆率反解间隔：t = S * (target^(1/DECAY) - 1) / FACTOR；target=0.9 时间隔≈S */
+  function nextInterval(s, target) {
+    const t = clamp(typeof target === 'number' ? target : 0.9, 0.7, 0.99);
+    return Math.max(1, Math.round(s * (Math.pow(t, 1 / DECAY) - 1) / FACTOR));
+  }
+  function fresh(now) {
+    now = typeof now === 'number' ? now : Date.now();
+    return { ef: 2.5, interval: 0, reps: 0, due: now, last: 0, lapses: 0, learning: false, fsrs: null };
+  }
+  /** q 沿用全局口径 {2,3,4,5}，内部映射 FSRS 评级 g=q-1 ∈ {1,2,3,4} */
+  function schedule(st, q, now, target) {
+    now = typeof now === 'number' ? now : Date.now();
+    st = Object.assign({}, st);
+    const g = clamp(q - 1, 1, 4);
+    const prev = st.fsrs;
+    const elapsed = prev && st.last ? Math.max(0, (now - st.last) / 864e5) : 0;
+    let s = prev ? prev.s : (st.interval > 0 ? Math.max(0.1, st.interval) : W[g - 1]);
+    let d = prev ? prev.d : initD(g);
+    const R = prev ? retrievability(elapsed, s) : 1;
+    if (g === 1) {                                  // 再学：与 SM-2 同一等待不变量
+      const sFail = W[11] * Math.pow(d, -W[12]) * (Math.pow(s + 1, W[13]) - 1) * Math.exp(W[14] * (1 - R));
+      s = clamp(sFail, 0.1, 36500);
+      st.reps = 0; st.interval = 0; st.learning = true;
+      st.due = now + 10 * 60 * 1000;
+      st.lapses = (st.lapses || 0) + 1;
+    } else {
+      const sNew = (prev && elapsed < 1)
+        ? s * Math.exp(W[17] * (g - 3 + W[18]))     // 同日短期稳定性
+        : s * (Math.exp(W[8]) * (11 - d) * Math.pow(s, -W[9]) * (Math.exp(W[10] * (1 - R)) - 1) * (g === 2 ? W[15] : g === 4 ? W[16] : 1) + 1);
+      s = clamp(sNew, 0.1, 36500);
+      st.reps = (st.reps || 0) + 1; st.learning = false;
+      st.interval = nextInterval(s, target);
+      st.due = now + st.interval * 864e5;
+    }
+    d = clamp(d - W[6] * (g - 3), 1, 10);
+    d = clamp(W[7] * initD(4) + (1 - W[7]) * d, 1, 10);   // 难度均值回归
+    st.fsrs = { s: Math.round(s * 1000) / 1000, d: Math.round(d * 1000) / 1000 };
+    st.last = now;
+    return st;
+  }
+  return { schedule, fresh, retrievability, nextInterval };
+})();
+
 /** 构建今日学习队列：到期复习优先，新词受每日上限约束
  *  @param words  WORDS 词库
  *  @param S      用户状态 {words:{词:状态}, dailyNew, newToday}
@@ -70,7 +125,14 @@ const SM2 = (() => {
  */
 function buildQueue(words, S, deckFilter, now) {
   now = typeof now === 'number' ? now : Date.now();
-  const pool = words.filter(deckFilter);
+  // 熟词过滤（P1，默认关闭）：掌握度达阈值的词不进入当日队列，把额度留给薄弱词
+  const filterOn = !!S.filterMastered;
+  const th = typeof S.filterThreshold === 'number' ? S.filterThreshold : 1;
+  const notKnown = e => {
+    const st = S.words[e.w];
+    return !(filterOn && st && SM2.mastery(st) >= th);
+  };
+  const pool = words.filter(deckFilter).filter(notKnown);
   const seen = new Set();
   const unique = list => list.filter(e => {
     if (seen.has(e.w)) return false;
@@ -90,6 +152,17 @@ function buildQueue(words, S, deckFilter, now) {
 
   return { due, fresh, queue: due.concat(fresh) };
 }
+
+/** 错词本队列（P1）：仍在错词本中的词，按失分次数降序、最近失分时间升序。
+ *  不消耗每日新词额度；毕业（连续两次良好）后由 updateMistakes 移除。 */
+function buildMistakeQueue(words, S) {
+  const m = S && isPlainObjectSafe(S.mistakes) ? S.mistakes : {};
+  return words.filter(e => m[e.w]).sort((a, b) => {
+    const ma = m[a.w], mb = m[b.w];
+    return ((mb.miss || 0) - (ma.miss || 0)) || ((ma.ts || 0) - (mb.ts || 0));
+  });
+}
+function isPlainObjectSafe(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
 
 /** 听写只抽已学过的词，不消耗每日新词额度；等待中的再学词不重复抽取。 */
 function buildDictationQueue(words, S, deckFilter, now) {
