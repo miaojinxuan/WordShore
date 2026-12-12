@@ -1,9 +1,15 @@
 {
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "wordshore-api",
-  "main": "src/worker.ts",
-  "compatibility_date": "2026-12-01",
-  "observability": {
-    "enabled": true
-  }
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "wordshore-api",
+	"main": "src/worker.ts",
+	"compatibility_date": "2026-12-01",
+	"observability": {
+		"enabled": true
+	},
+	"kv_namespaces": [
+		{
+			"binding": "WORDSHORE_KV",
+			"id": "270fdbd43736459297043ef7198c9031"
+		}
+	]
 }
