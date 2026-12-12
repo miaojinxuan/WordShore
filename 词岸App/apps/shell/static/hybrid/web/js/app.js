@@ -721,7 +721,8 @@ function selfTest() {
   undoStack.length = 0;
   const undoKeep = JSON.parse(JSON.stringify({ words: S.words, log: S.log, marks: S.marks, newToday: S.newToday }));
   const undoSnap = reviewSnapshot([WORDS[0].w]);
-  applyReview(S, WORDS[0], 4, 'study', new Date(2026, 11, 11, 12, 0, 0).getTime());
+  const undoTs = Date.now();
+  applyReview(S, WORDS[0], 4, 'study', undoTs);
   applyUndoSnapshot(undoSnap);
   t('撤销：单词/日志/打卡/新词计数完整回滚',
     JSON.stringify(S.words) === JSON.stringify(undoKeep.words)
@@ -820,6 +821,14 @@ function selfTest() {
   // 长难句模块
   const sentPickedA = SENTENCE.pickSentences(WORDS), sentPickedB = SENTENCE.pickSentences(WORDS);
   t('长难句：精选句确定性且来自词库例句', sentPickedA.length >= 1 && JSON.stringify(sentPickedA) === JSON.stringify(sentPickedB) && WORDS.some(e => e.ex === sentPickedA[0].text));
+  t('长难句：精选句排除词典括注', sentPickedA.every(s => !String(s.text).includes('(=')));
+  t('长难句：精选句为完整句且至少 12 词', sentPickedA.every(s => /^[A-Z]/.test(s.text) && String(s.text).split(/\s+/).filter(Boolean).length >= 12));
+  const synSentence = 'The manager who had prepared the report said that the results were clear because the data had been checked twice.';
+  const synWords = [
+    { w: '__core', ex: synSentence, exZh: '', src: '考纲核心词' },
+    { w: '__open', ex: synSentence, exZh: '', src: 'KyleBing 四级开放词库' }
+  ];
+  t('长难句：来源权重优先考纲核心词', SENTENCE.pickSentences(synWords)[0].src === '考纲核心词');
   const connHit = SENTENCE.identifyConnectives('I think that the book which you gave me is interesting.');
   t('长难句：连词识别命中 that 与 which', connHit.some(c => c.w === 'that') && connHit.some(c => /which|who|whom|whose/.test(c.w)));
   t('长难句：分析校验拒绝丢字结果', SENTENCE.validateAnalysis('He runs.', { segments: [{ text: 'He', type: 'subject' }] }).ok === false);

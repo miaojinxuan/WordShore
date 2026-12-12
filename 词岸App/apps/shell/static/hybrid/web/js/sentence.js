@@ -67,13 +67,37 @@ const SENTENCE = (() => {
     return out;
   }
 
-  /* ---- 精选长难句：来自词库例句（确定性挑选，可断言） ---- */
+  /* ---- 精选长难句：来自词库例句（确定性挑选，可断言） ----
+   * 质量过滤：①排除词典括注句“(= …)”；②必须是大写开头的完整句；
+   * 排序权重：来源优先（考纲核心词/高频词表 > 开放库）+ 句长 + 从句标记数。 */
+  const CONNECTIVE_RE = /\b(that|which|who|whom|whose|where|when|why|if|whether|because|although|though|while|since|unless|until|so that|even though|as if)\b/i;
+  const CONNECTIVE_HIT_RE = /\b(that|which|who|whom|whose|where|when|why|if|whether|because|although|though|while|since|unless|until|so that|even though|as if)\b/gi;
+  const ANNOTATION_RE = /\(=/;
+  function sourceWeight(e) {
+    const src = String(e && e.src || '');
+    if (src.indexOf('KyleBing') >= 0) return 1;
+    if (src.indexOf('高频') >= 0) return 3;
+    return 5;   // 考纲核心词 / 原创教学词条
+  }
+  function clauseHits(ex) {
+    const hits = String(ex).match(CONNECTIVE_HIT_RE) || [];
+    return new Set(hits.map(w => w.toLowerCase())).size;
+  }
   function pickSentences(words) {
-    const CONNECTIVE_RE = /\b(that|which|who|whom|whose|where|when|why|if|whether|because|although|though|while|since|unless|until|so that|even though|as if)\b/i;
-    return words
-      .filter(e => e.ex && String(e.ex).split(/\s+/).length >= 12 && CONNECTIVE_RE.test(e.ex))
+    const clean = [];
+    words.forEach((e, i) => {
+      const ex = String(e && e.ex || '');
+      const n = ex.split(/\s+/).filter(Boolean).length;
+      if (n >= 12 && CONNECTIVE_RE.test(ex) && !ANNOTATION_RE.test(ex) && /^[A-Z]/.test(ex)) {
+        clean.push({ e, i, n, hits: clauseHits(ex) });
+      }
+    });
+    return clean
+      .sort((a, b) =>
+        (sourceWeight(b.e) * 10 + Math.min(b.n, 30) * 2 + b.hits * 3) -
+        (sourceWeight(a.e) * 10 + Math.min(a.n, 30) * 2 + a.hits * 3) || a.i - b.i)
       .slice(0, 12)
-      .map(e => ({ text: e.ex, trans: e.exZh || '', w: e.w, src: e.src }));
+      .map(({ e }) => ({ text: e.ex, trans: e.exZh || '', w: e.w, src: e.src }));
   }
 
   /* ---- AI 结果校验：拼接逐字一致才启用成分层（防止丢字 / 重复渲染） ---- */
