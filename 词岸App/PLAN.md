@@ -21,7 +21,7 @@
 - 网页本体是完整可交付形态：双击 `apps/shell/static/hybrid/web/index.html` 即可离线运行，无需安装依赖或构建。
 - 当前内置 **1000 词**，有 **7 个视图**；学习、听写、速查、长难句、统计、打卡与数据管理均由同一份 H5 内核驱动。
 - 本地核心路径不依赖云函数。断网、云端未部署、LLM 未配置或云桥不可用时，刷词、听写、速查、统计、打卡、JSON 导入/导出及生词本 CSV 导出仍可使用。
-- 天翼云真实部署、OOS 持久存储适配和 HBuilderX 真机验证仍是外部待办，不能宣称已经完成。
+- Cloudflare Workers 免费层部署、Workers KV 绑定和 HBuilderX 真机验证仍是外部待办，不能宣称已经完成。
 
 ---
 
@@ -50,7 +50,7 @@
 | H5 学习内核 | `apps/shell/static/hybrid/web/` | 全部学习逻辑、视图、词库、本地持久化 | 可独立在浏览器运行 |
 | uni-app x 壳 | `apps/shell/` | web-view 容器、原生设置页、UTS 网络请求与消息桥 | H5 本地学习不受影响 |
 | Hono 云函数 | `services/api/` | 健康检查、可选云备份、可选 AI 代理 | 返回明确错误或 `degrade:local`，前端保留本地能力 |
-| 持久存储 | 本地 JSON / localStorage；云端 OOS/KV 待适配 | 保存学习状态或备份 | 未配置云端持久存储时不得伪报成功 |
+| 持久存储 | 本地 JSON / localStorage；云端 Workers KV / OOS / KV 待适配 | 保存学习状态或备份 | 未配置云端持久存储时不得伪报成功 |
 
 ### 2.2 不变式
 
@@ -230,7 +230,7 @@
 - 服务端按口令与安装标识派生隔离键；口令不放进 URL。
 - 未配置服务端口令或持久存储时应返回明确错误，不写临时目录冒充持久备份。
 
-**当前状态：代码和本地冒烟验证不等同于天翼云真实上线。** 云函数开通、部署、OOS/KV 适配和真实 App 联调仍需逐项验收。
+**当前状态：代码和本地冒烟验证不等同于 Cloudflare Workers 真实上线。** Workers 部署、KV 绑定、跨域配置和真实 App 联调仍需逐项验收。
 
 ---
 
@@ -252,7 +252,9 @@
 │       ├── js/                     # 调度、听写、统计、AI、长难句与主应用
 │       └── cloud.js                # 云桥副本 A
 ├── services/api/
-│   ├── src/                        # Hono 路由、平台入口与备份存储
+│   ├── src/worker.ts               # Cloudflare Workers 入口（Web Crypto + KV）
+│   ├── src/index.ts                # Node/天翼云备选入口
+│   ├── wrangler.jsonc              # Cloudflare Workers 配置
 │   ├── public/cloud.js             # 云桥副本 B
 │   ├── tools/check-cloud-sync.cjs  # 构建前双副本 SHA-256 校验
 │   ├── DEPLOY.md
@@ -305,13 +307,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-front.ps1
 
 退出码 0 才表示通过。当前回归共 **29 项外层检查**，其中自检作为一组汇总；内嵌自检的详细结果单独显示为 `55/55`。
 
-### 8.3 云函数本地构建
+### 8.3 云函数构建与 Cloudflare Workers
 
 ```powershell
 cd services\api
 npm install
 npm run build
 npm run typecheck
+npm run dev:cf
+npm run deploy:cf
 ```
 
 `npm run build` 会先运行 `node tools/check-cloud-sync.cjs`，副本不一致或文件缺失时构建立即失败；只有一致时才继续 TypeScript 编译。
@@ -334,8 +338,8 @@ HBuilderX 打开 `apps/shell/` 后运行到 Android。当前环境未安装 HBui
 | 七视图与长难句降级 | Edge 无头回归 + 内嵌自检 | 本地已验证 |
 | `cloud.js` 双副本一致 | 前端回归 + 云函数构建前置校验 | 已自动化 |
 | 云函数 TypeScript 构建 | `npm run build` / `typecheck` | 本地可验证 |
-| 天翼云函数真实部署 | 尚无真实云端验收记录 | 未完成 |
-| OOS/KV 生产持久存储 | 仅有适配文档 | 未完成 |
+| Cloudflare Workers 真实部署 | 尚无真实云端验收记录 | 未完成 |
+| Workers KV 生产持久存储 | 代码已支持 KV，尚未绑定并验收 | 未完成 |
 | HBuilderX / UTS / APK / 真机桥接 | 当前环境无法验证 | 未完成 |
 | 云端 LLM 与长难句真实回答质量 | 本地只验证降级和结构校验 | 未完成 |
 | 真题逐条核验 | 未实施，且不编造出处 | 未完成 |
@@ -346,8 +350,8 @@ HBuilderX 打开 `apps/shell/` 后运行到 Android。当前环境未安装 HBui
 
 ### P0：先消除交付真实性风险
 
-1. 完成天翼云函数计算开通与真实部署，按 `DEPLOY.md` 验收鉴权、隔离、CORS、限流和降级。
-2. 按官方 SDK 文档完成 OOS/KV 持久存储适配；未完成前不宣称生产云备份可用。
+1. 完成 Cloudflare Workers 免费层部署，按 `DEPLOY.md` 验收鉴权、隔离、CORS、限流和降级。
+2. 创建并绑定 Workers KV；未完成前不宣称生产云备份可用。
 3. 用 HBuilderX 做 UTS 编译和 Android 真机验证，重点检查 web-view 路径、设置页、备份结果回传与 AI 降级。
 
 ### P1：内容与可维护性

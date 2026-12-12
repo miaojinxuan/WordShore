@@ -1,14 +1,16 @@
 {
   "name": "wordshore-api",
   "version": "1.0.0",
-  "description": "词岸 CET-4 · Hono 云函数（天翼云函数计算）",
+  "description": "词岸 CET-4 · Hono 云函数（Cloudflare Workers / 天翼云备选）",
   "type": "module",
   "main": "dist/index.js",
   "scripts": {
     "dev": "cross-env WORDSHORE_STANDALONE=1 tsx src/index.ts",
     "build": "node tools/check-cloud-sync.cjs && tsc",
     "typecheck": "tsc --noEmit",
-    "start": "cross-env WORDSHORE_STANDALONE=1 node dist/index.js"
+    "start": "cross-env WORDSHORE_STANDALONE=1 node dist/index.js",
+    "dev:cf": "npx wrangler dev",
+    "deploy:cf": "npx wrangler deploy"
   },
   "dependencies": {
     "hono": "^4.6.0"

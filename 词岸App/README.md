@@ -1,4 +1,4 @@
-# 词岸App · uni-app x + Hono + 天翼云函数计算
+# 词岸App · uni-app x + Hono + Cloudflare Workers
 
 「翼启 AI」大赛参赛作品 · CET-4 考证冲刺助手 · 技术栈改造版（路线 A：双形态）
 
@@ -15,11 +15,13 @@
 │   ├── utssdk/app-android/    # UTS 网络层 CloudAPI
 │   ├── tools/import-words.cjs # 词库导入脚本（开放词库 → words.js，含来源哈希校验，可复现）
 │   └── static/hybrid/web/     # H5 唯一业务真相源：七视图 + 1000 词，浏览器直接打开即用
-├── services/api/              # Hono 云函数（部署到天翼云函数计算）
-│   ├── src/app.ts             # 路由（health/backup/ai）+ token 鉴权中间件
-│   ├── src/index.ts           # 平台入口适配层（天翼云 HTTP 事件 → Request 归一）
-│   ├── src/backup/store.ts    # 按安装隔离的备份存储（standalone 本地文件；生产持久存储）
-│   ├── src/routes/ai.ts       # AI 讲解与长难句代理（key 只存云端，失败降级本地）
+├── services/api/              # Hono 云函数（当前部署目标：Cloudflare Workers）
+│   ├── src/worker.ts          # Cloudflare Workers 入口（Web Crypto + KV）
+│   ├── src/index.ts           # 天翼云/Node standalone 备选入口
+│   ├── src/app.ts             # Node 侧路由（health/backup/ai）
+│   ├── src/backup/store.ts    # Node 侧按安装隔离的备份存储
+│   ├── src/routes/ai.ts       # Node 侧 AI 讲解与长难句代理
+│   ├── wrangler.jsonc          # Cloudflare Workers 配置
 │   ├── public/cloud.js        # H5 侧云桥适配层副本
 │   ├── tools/check-cloud-sync.cjs # 构建前校验两份 cloud.js 字节一致
 │   ├── DEPLOY.md              # 部署手册（先看这个）
@@ -36,7 +38,7 @@
 
 1. **网页本体（已内置）**：直接双击 `apps/shell/static/hybrid/web/index.html`，Edge 即可离线运行，无需复制其他目录或安装依赖。
 2. **壳工程**：HBuilderX 打开 `apps/shell/` → 运行到 Android 基座 / 发行-云打包（Android APK）。
-3. **云函数（可选）**：按 `services/api/DEPLOY.md` 部署，在 App 设置页填写云端根地址和同步口令。
+3. **云函数（可选）**：按 `services/api/DEPLOY.md` 部署到 Cloudflare Workers，在 App 设置页填写云端根地址和同步口令。
 
 ## 架构职责（为什么这么切）
 
@@ -66,12 +68,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-front.ps1
 
 脚本自动定位 Edge，检查 `cloud.js` 双副本、55 项内嵌自检、七视图与手账关键元素；退出码 0 才通过。也可直接打开 `apps/shell/static/hybrid/web/index.html#selftest` 查看页面内自检。
 
-云函数构建：
+云函数构建与 Cloudflare Workers 部署：
 
 ```powershell
 cd services\api
 npm run build
 npm run typecheck
+npm run dev:cf
+npm run deploy:cf
 ```
 
 `build` 会先比较两份 `cloud.js` 的 SHA-256，不一致即失败。完整实现口径、当前未完成事项与验收矩阵见 `PLAN.md`。
