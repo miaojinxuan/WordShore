@@ -17,8 +17,9 @@ desktop/release/
 Thumbs.db
 .DS_Store
 
-# Cloudflare Workers 本地密钥
+# Cloudflare Workers 本地密钥与缓存
 .dev.vars
+.wrangler/
 
 # 编辑器
 .vscode/

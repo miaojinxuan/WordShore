@@ -65,7 +65,7 @@ npm run deploy:cf
 | `LLM_BASE_URL` | OpenAI 兼容端点 | AI 功能需要 |
 | `LLM_API_KEY` | 模型密钥，仅存云端 | AI 功能需要 |
 | `LLM_MODEL` | 模型名 | 可选 |
-| `WORDSHORE_CORS_ORIGINS` | 允许浏览器直连的来源 | 可选；不要填 `*` |
+| `WORDSHORE_CORS_ORIGINS` | 允许浏览器直连的来源，逗号分隔 | 可选；未配置时不限制 Origin，配置后只放行显式来源，不要填 `*` |
 | `WORDSHORE_AI_RATE_LIMIT` | 每口令每分钟 AI 请求上限 | 可选，默认 10 |
 
 部署成功后，访问 Workers 生成的 URL：
@@ -98,8 +98,8 @@ https://<worker-name>.<account>.workers.dev/api/health
 - [ ] 使用安装 A 上传后，安装 B 查询应为 404，不能读到 A 的备份。
 - [ ] A、B 分别上传后，各自只能读到自己的备份。
 - [ ] 携带自己口令 + 他人 clientId 无法读到他人备份（存储键由口令派生，文件名不含 clientId）。
-- [ ] AI 限流按口令计数：同口令换不同 client 头仍共用同一限额，超过返回 429。
-- [ ] 非白名单 Origin 返回 403；响应不使用 `Access-Control-Allow-Origin: *`。
+- [ ] AI 限流尽力而为：同一 Worker 实例内按口令计数，超过可返回 429；跨实例不保证严格限流。
+- [ ] 配置 `WORDSHORE_CORS_ORIGINS` 后，非白名单 Origin 返回 403；未配置时不限制 Origin；响应不使用 `Access-Control-Allow-Origin: *`。
 - [ ] 未配置 LLM 时，`POST /api/ai` 返回 503 和 `degrade:"local"`，App 使用本地讲解。
 - [ ] 云端备份恢复前出现覆盖确认；旧备份冲突会再次提示。
 - [ ] App 设置页显示 H5 校验后的最终备份/恢复结果，而不是仅显示网络下载成功。
@@ -114,7 +114,7 @@ https://<worker-name>.<account>.workers.dev/api/health
 | backup 401 | App 口令与服务端不一致 | 核对同步口令，不要放进 URL |
 | backup 400 | 缺少安装标识或备份结构错误 | 使用最新 App 壳；确认备份含对象 `words` 和数组 `log` |
 | health 通但 backup 404 | 该安装尚无备份，或网关未放行 PUT/GET | 先上传；再核对触发器方法 |
-| 浏览器跨域 403 | Origin 未加入白名单 | 配置完整来源，包括协议和端口 |
+| 浏览器跨域 403 | 已配置 CORS 白名单，但 Origin 不在其中 | 配置完整来源，包括协议和端口；未配置白名单时不限制 Origin |
 | AI 503 / 429 / 504 | 未配置模型、触发限流或上游超时 | 均为可预期降级，本地学习不受影响 |
 | 上传超过 2MB 返回 413 | 备份体积上限 | 精简历史日志后再上传 |
 

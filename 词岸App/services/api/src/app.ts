@@ -13,9 +13,10 @@ import { aiRoute } from './routes/ai.js'
 
 const app = new Hono()
 
-/* ---- CORS：仅放行显式配置的来源；原生 uni.request 通常无 Origin，不受影响。 ---- */
+/* ---- CORS：未配置时不拦截；配置后仅放行显式来源。原生 uni.request 通常无 Origin，不受影响。 ---- */
+const RAW_CORS_ORIGINS = (process.env.WORDSHORE_CORS_ORIGINS || '').trim()
 const ALLOWED_ORIGINS = new Set(
-  (process.env.WORDSHORE_CORS_ORIGINS || '')
+  RAW_CORS_ORIGINS
     .split(',')
     .map((origin) => origin.trim())
     .filter((origin) => origin.length > 0)
@@ -23,7 +24,7 @@ const ALLOWED_ORIGINS = new Set(
 
 app.use('*', async (c, next) => {
   const origin = c.req.header('origin') || ''
-  if (origin && !ALLOWED_ORIGINS.has(origin)) {
+  if (RAW_CORS_ORIGINS && origin && !ALLOWED_ORIGINS.has(origin)) {
     return c.json({ ok: false, error: 'origin not allowed' }, 403)
   }
   if (origin) {
