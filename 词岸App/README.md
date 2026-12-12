@@ -26,7 +26,8 @@
 │   ├── tools/check-cloud-sync.cjs # 构建前校验两份 cloud.js 字节一致
 │   ├── DEPLOY.md              # 部署手册（先看这个）
 │   └── OOS-ADAPTER.md         # 对象存储适配说明
-├── tools/check-front.ps1      # Edge 无头回归：cloud.js 一致性 + 55 项自检 + 七视图
+├── desktop/                   # Electron 桌面壳（可选形态：把 H5 内核打包成 Windows exe）
+├── tools/check-front.ps1      # Edge 无头回归：cloud.js 一致性 + 内嵌自检 + 七视图
 ├── docs/AI落地方案.md         # 已执行方案归档与防回退清单
 ├── docs/bridge-protocol.md    # web-view 双向桥接协议
 ├── PLAN.md                    # 当前产品、实现、验收与后续优先级
@@ -39,6 +40,14 @@
 1. **网页本体（已内置）**：直接双击 `apps/shell/static/hybrid/web/index.html`，Edge 即可离线运行，无需复制其他目录或安装依赖。
 2. **壳工程**：HBuilderX 打开 `apps/shell/` → 运行到 Android 基座 / 发行-云打包（Android APK）。
 3. **云函数（可选）**：按 `services/api/DEPLOY.md` 部署到 Cloudflare Workers，在 App 设置页填写云端根地址和同步口令。
+
+### 桌面 exe（可选）
+
+`desktop/` 是不写业务逻辑的 Electron 外壳，加载的仍是同一份 H5 内核：
+
+- 打包：`cd desktop` → `npm install` → `npm run package:win`（脚本先把 H5 复制到 `desktop/app/`，再随 asar 一起打入 exe）。
+- 运行：双击 `desktop\release\wordshore-win32-x64\wordshore.exe`，断网可用，学习数据仍保存在本地。
+- 大陆网络下 Electron 二进制下载易被重置，打包前先执行 `$env:ELECTRON_MIRROR='https://npmmirror.com/mirrors/electron/'`。
 
 ## 架构职责（为什么这么切）
 
@@ -66,7 +75,7 @@
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-front.ps1
 ```
 
-脚本自动定位 Edge，检查 `cloud.js` 双副本、55 项内嵌自检、七视图与手账关键元素；退出码 0 才通过。也可直接打开 `apps/shell/static/hybrid/web/index.html#selftest` 查看页面内自检。
+脚本自动定位 Edge，检查 `cloud.js` 双副本、58 项内嵌自检、七视图与手账关键元素；退出码 0 才通过。也可直接打开 `apps/shell/static/hybrid/web/index.html#selftest` 查看页面内自检。
 
 云函数构建与 Cloudflare Workers 部署：
 

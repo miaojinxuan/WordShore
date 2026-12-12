@@ -12,6 +12,9 @@ unpackage/
 # Electron 打包输出
 desktop/release/
 
+# 本地交付压缩包（不入库）
+词岸App/*.zip
+
 # 日志与系统文件
 *.log
 Thumbs.db

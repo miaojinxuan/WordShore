@@ -1,0 +1,15 @@
+{
+  "name": "wordshore-desktop",
+  "version": "1.0.0",
+  "description": "词岸 CET-4 桌面版（Electron 壳）",
+  "main": "main.js",
+  "scripts": {
+    "copy:h5": "node copy-h5.cjs",
+    "start": "npm run copy:h5 && electron .",
+    "package:win": "npm run copy:h5 && electron-packager . wordshore --platform=win32 --arch=x64 --out=release --overwrite --asar --prune=true --ignore=^/release"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-packager": "^17.1.2"
+  }
+}

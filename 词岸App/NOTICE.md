@@ -44,6 +44,7 @@
 | cross-env ^7（`services/api` devDependency） | 跨平台环境变量 | MIT |
 | tsx ^4（`services/api` devDependency） | 本地 dev 运行 | MIT |
 | typescript ^5（`services/api` devDependency） | 类型检查与构建 | Apache-2.0 |
+| electron ^33 / electron-packager ^17（`desktop` devDependency） | 桌面 exe 外壳与打包工具（Chromium + Node 运行时随 exe 分发，H5 内核零依赖不变） | MIT；Chromium 及捆绑第三方许可全文见包内 `LICENSES.chromium.html` |
 | 霞鹜文楷（LXGW WenKai）webfont | 联网加载的手写字体 CDN；断网回退系统楷体 | 以字体项目官方发布为准 |
 | `@dcloudio/uni-webview-js` 1.5.2 | uni-app web-view 通信桥（CDN 引入） | 以 DCloud 官方发布为准 |
 
